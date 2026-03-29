@@ -1,6 +1,6 @@
 #  PoseSync 3D
 (WIP)
-
+https://youtu.be/wk2ksWPS3MY
 > COMP 3005 Final Project · SQLite3 · Flask · AI Motion Capture · VRM Avatar Animation
 
 PoseSync 3D is an AI-powered dance video rendering platform. It extracts human pose keypoints from uploaded dance videos using **YOLOv8 + MediaPipe**, stores the motion data in a **SQLite3** database, and replays the movements on a 3D VRM avatar rendered in the browser with **Three.js**.
