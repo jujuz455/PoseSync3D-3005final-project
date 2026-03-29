@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PoseSync 3D - Dashboard</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f0f1a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;min-height:100vh}
+/* Nav */
+nav{background:linear-gradient(135deg,#1a1a2e,#16213e);padding:14px 32px;display:flex;align-items:center;gap:20px;border-bottom:1px solid #2a2a4a;position:sticky;top:0;z-index:100}
+.nav-brand{font-size:20px;font-weight:800;background:linear-gradient(90deg,#e94560,#ff6b9d);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav-links{display:flex;gap:4px;margin-left:auto}
+.nav-links a{padding:7px 14px;border-radius:6px;text-decoration:none;color:#aaa;font-size:13px;transition:.2s}
+.nav-links a:hover,.nav-links a.active{background:#e94560;color:#fff}
+/* Layout */
+main{max-width:1400px;margin:0 auto;padding:28px 24px}
+h1{font-size:24px;font-weight:700;color:#fff;margin-bottom:4px}
+.subtitle{color:#666;font-size:13px;margin-bottom:24px}
+/* Stat cards */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}
+.stat-card{background:#1a1a2e;border:1px solid #2a2a4a;border-radius:12px;padding:20px;text-align:center}
+.stat-card .num{font-size:32px;font-weight:800;margin-bottom:4px}
+.stat-card .lbl{font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.5px}
+.c-total{color:#7c83fd}.c-done{color:#2ecc71}.c-proc{color:#f39c12}.c-pend{color:#e74c3c}
+/* Panel */
+.panel{background:#1a1a2e;border:1px solid #2a2a4a;border-radius:12px;overflow:hidden;margin-bottom:28px}
+.panel-header{padding:16px 20px;border-bottom:1px solid #2a2a4a;display:flex;align-items:center;gap:12px}
+.panel-header h2{font-size:16px;font-weight:600;color:#fff}
+/* Filter bar */
+.filter-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid #2a2a4a;background:#13131f}
+.filter-bar input,.filter-bar select{background:#0f0f1a;border:1px solid #2a2a4a;color:#e0e0e0;padding:8px 12px;border-radius:7px;font-size:13px;outline:none}
+.filter-bar input:focus,.filter-bar select:focus{border-color:#e94560}
+.btn{padding:8px 18px;border:none;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;transition:.2s}
+.btn-primary{background:#e94560;color:#fff}.btn-primary:hover{background:#c73650}
+.btn-sm{padding:5px 12px;font-size:12px}
+.btn-outline{background:transparent;border:1px solid #2a2a4a;color:#aaa}.btn-outline:hover{border-color:#e94560;color:#e94560}
+.btn-danger{background:#c0392b;color:#fff}.btn-danger:hover{background:#e74c3c}
+.btn-success{background:#27ae60;color:#fff}.btn-success:hover{background:#2ecc71}
+/* Table */
+table{width:100%;border-collapse:collapse}
+th{padding:11px 16px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#888;border-bottom:1px solid #2a2a4a;white-space:nowrap}
+td{padding:11px 16px;font-size:13px;border-bottom:1px solid #1e1e30;vertical-align:middle}
+tr:hover td{background:#1f1f35}
+/* Status badges */
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;letter-spacing:.3px}
+.badge-Completed{background:#0d3d21;color:#2ecc71;border:1px solid #27ae60}
+.badge-Processing{background:#3d2e0d;color:#f39c12;border:1px solid #e67e22}
+.badge-Pending{background:#3d1010;color:#e74c3c;border:1px solid #c0392b}
+.badge-Failed{background:#2a0d0d;color:#e74c3c;border:1px solid #922b21}
+/* Progress bar */
+.progress-wrap{width:80px;background:#2a2a4a;border-radius:20px;height:6px;display:inline-block;vertical-align:middle}
+.progress-fill{height:6px;border-radius:20px;background:linear-gradient(90deg,#e94560,#ff6b9d);transition:.3s}
+/* Inline form */
+.inline-form{display:inline-flex;gap:6px;align-items:center}
+.inline-select{background:#0f0f1a;border:1px solid #2a2a4a;color:#e0e0e0;padding:5px 8px;border-radius:6px;font-size:12px}
+/* Avatar grid */
+.avatar-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;padding:20px}
+.avatar-card{background:#13131f;border:1px solid #2a2a4a;border-radius:10px;padding:18px;text-decoration:none;color:inherit;display:block;transition:.2s}
+.avatar-card:hover{border-color:#e94560;transform:translateY(-2px)}
+.avatar-icon{font-size:36px;margin-bottom:10px}
+.avatar-name{font-weight:700;font-size:15px;color:#fff;margin-bottom:4px}
+.avatar-type{font-size:12px;color:#888}
+/* Assign form */
+.assign-form{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:16px 20px}
+.assign-form select{background:#0f0f1a;border:1px solid #2a2a4a;color:#e0e0e0;padding:8px 12px;border-radius:7px;font-size:13px;flex:1;min-width:160px}
+/* Empty state */
+.empty-state{text-align:center;padding:48px;color:#555}
+.empty-state .icon{font-size:48px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<nav>
+  <span class="nav-brand">🤖 PoseSync 3D</span>
+  <div class="nav-links">
+    <a href="/" class="active">Dashboard</a>
+    <a href="/videos">Video Library</a>
+    <a href="/upload_page">AI Extractor</a>
+  </div>
+</nav>
+
+<main>
+  <h1>Render Task Dashboard</h1>
+  <p class="subtitle">Manage AI avatar rendering tasks — raw SQLite3, no ORM</p>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat-card"><div class="num c-total">{{ stats.total or 0 }}</div><div class="lbl">Total Tasks</div></div>
+    <div class="stat-card"><div class="num c-done">{{ stats.completed or 0 }}</div><div class="lbl">Completed</div></div>
+    <div class="stat-card"><div class="num c-proc">{{ stats.processing or 0 }}</div><div class="lbl">Processing</div></div>
+    <div class="stat-card"><div class="num c-pend">{{ stats.pending or 0 }}</div><div class="lbl">Pending</div></div>
+  </div>
+
+  <!-- Render Tasks Panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>🎬 Render Queue</h2>
+      <span style="font-size:12px;color:#555">SELECT rt JOIN dance_videos JOIN ai_avatars WHERE ...</span>
+    </div>
+
+    <!-- Filter -->
+    <form method="GET" action="/" class="filter-bar">
+      <input type="text" name="search" placeholder="Search by video title..." value="{{ current_search }}" style="flex:1;min-width:200px">
+      <select name="status">
+        {% for s in ['All','Pending','Processing','Completed','Failed'] %}
+          <option value="{{ s }}" {% if current_status == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary">Filter</button>
+      <a href="/" class="btn btn-outline">Clear</a>
+    </form>
+
+    <!-- Table -->
+    {% if tasks %}
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Video Title</th><th>AI Avatar</th>
+          <th>Status</th><th>Progress</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for t in tasks %}
+        <tr>
+          <td style="color:#555">{{ t.task_id }}</td>
+          <td style="font-weight:600;color:#fff">{{ t.video_title }}</td>
+          <td>
+            <a href="/avatar/{{ t.avatar_id }}" style="color:#7c83fd;text-decoration:none">
+              {{ t.avatar_name }}
+            </a>
+          </td>
+          <td><span class="badge badge-{{ t.status }}">{{ t.status }}</span></td>
+          <td>
+            <div class="progress-wrap">
+              <div class="progress-fill" style="width:{{ t.progress_percent }}%"></div>
+            </div>
+            <span style="font-size:11px;color:#888;margin-left:6px">{{ t.progress_percent }}%</span>
+          </td>
+          <td>
+            <!-- Update -->
+            <form method="POST" action="/update_task/{{ t.task_id }}" class="inline-form">
+              <select name="status" class="inline-select">
+                {% for s in ['Pending','Processing','Completed','Failed'] %}
+                  <option value="{{ s }}" {% if t.status == s %}selected{% endif %}>{{ s }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="btn btn-sm btn-success">Save</button>
+            </form>
+            <!-- Delete -->
+            <form method="POST" action="/delete_task/{{ t.task_id }}" class="inline-form"
+                  onsubmit="return confirm('Delete this task?')">
+              <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+      <div class="icon">📭</div>
+      <div>No render tasks found{% if current_search %} for "{{ current_search }}"{% endif %}.</div>
+    </div>
+    {% endif %}
+
+    <!-- Assign Task -->
+    <div style="border-top:1px solid #2a2a4a;padding:4px 20px 4px;background:#13131f">
+      <span style="font-size:12px;color:#888">➕ Assign New Render Task (INSERT INTO render_tasks)</span>
+    </div>
+    <form method="POST" action="/assign_task" class="assign-form">
+      <select name="video_id" required>
+        <option value="">— Select Video —</option>
+        {% for v in videos %}<option value="{{ v.video_id }}">{{ v.title }}</option>{% endfor %}
+      </select>
+      <select name="avatar_id" required>
+        <option value="">— Select Avatar —</option>
+        {% for a in avatars %}<option value="{{ a.avatar_id }}">{{ a.avatar_name }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary">Assign Task</button>
+    </form>
+  </div>
+
+  <!-- Avatar Grid -->
+  <div class="panel">
+    <div class="panel-header"><h2>🎭 AI Avatar Database</h2></div>
+    <div class="avatar-grid">
+      {% set icons = ['🤖','🎮','👾'] %}
+      {% for a in avatars %}
+      <a href="/avatar/{{ a.avatar_id }}" class="avatar-card">
+        <div class="avatar-icon">{{ icons[loop.index0 % 3] }}</div>
+        <div class="avatar-name">{{ a.avatar_name }}</div>
+        <div class="avatar-type">{{ a.rigging_type }}</div>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</main>
+</body>
+</html>

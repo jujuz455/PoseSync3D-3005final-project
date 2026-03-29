@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PoseSync 3D - AI Extractor</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f0f1a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;min-height:100vh}
+nav{background:linear-gradient(135deg,#1a1a2e,#16213e);padding:14px 32px;display:flex;align-items:center;gap:20px;border-bottom:1px solid #2a2a4a;position:sticky;top:0;z-index:100}
+.nav-brand{font-size:20px;font-weight:800;background:linear-gradient(90deg,#e94560,#ff6b9d);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav-links{display:flex;gap:4px;margin-left:auto}
+.nav-links a{padding:7px 14px;border-radius:6px;text-decoration:none;color:#aaa;font-size:13px;transition:.2s}
+.nav-links a:hover,.nav-links a.active{background:#e94560;color:#fff}
+main{max-width:780px;margin:40px auto;padding:0 24px}
+h1{font-size:26px;font-weight:800;color:#fff;margin-bottom:6px}
+.subtitle{color:#666;font-size:14px;margin-bottom:32px}
+.ai-status{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:8px;font-size:13px;font-weight:600;margin-bottom:28px}
+.ai-on{background:#0d3d21;color:#2ecc71;border:1px solid #27ae60}
+.ai-off{background:#3d1010;color:#e74c3c;border:1px solid #c0392b}
+/* Upload zone */
+.upload-zone{border:2px dashed #2a2a4a;border-radius:16px;padding:52px 32px;text-align:center;cursor:pointer;transition:.2s;background:#1a1a2e;margin-bottom:20px}
+.upload-zone:hover,.upload-zone.dragover{border-color:#e94560;background:#1f1f35}
+.upload-icon{font-size:52px;margin-bottom:12px}
+.upload-hint{color:#888;font-size:14px;margin-top:6px}
+#file-name{color:#e94560;font-weight:600;margin-top:10px;font-size:14px;min-height:20px}
+#file-input{display:none}
+.btn{padding:10px 26px;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:700;transition:.2s}
+.btn-primary{background:#e94560;color:#fff}.btn-primary:hover{background:#c73650}
+.btn-primary:disabled{opacity:.4;cursor:not-allowed}
+/* Progress */
+#status-box{background:#1a1a2e;border:1px solid #2a2a4a;border-radius:12px;padding:24px;margin-bottom:20px;display:none}
+.progress-wrap{background:#2a2a4a;border-radius:20px;height:8px;overflow:hidden;margin-bottom:12px}
+#progress-fill{height:8px;border-radius:20px;background:linear-gradient(90deg,#e94560,#ff6b9d);width:0%;transition:width .35s ease}
+#status-text{font-size:13px;color:#aaa}
+/* Result */
+#result-area{display:none;background:#1a1a2e;border:1px solid #27ae60;border-radius:12px;padding:24px}
+#result-area h3{color:#2ecc71;font-size:17px;margin-bottom:16px}
+.result-stat{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #2a2a4a;font-size:13px}
+.result-stat:last-of-type{border:none}
+.result-stat .lbl{color:#888}.result-stat .val{color:#fff;font-weight:600}
+.view-btn{display:inline-block;margin-top:18px;padding:11px 28px;background:linear-gradient(135deg,#e94560,#7c83fd);color:#fff;text-decoration:none;border-radius:9px;font-weight:700;font-size:14px}
+.pipeline{display:flex;gap:0;margin-bottom:28px;border-radius:10px;overflow:hidden;border:1px solid #2a2a4a}
+.step{flex:1;padding:14px;background:#1a1a2e;text-align:center;font-size:12px;color:#888;border-right:1px solid #2a2a4a;position:relative}
+.step:last-child{border:none}
+.step .snum{display:block;font-size:18px;font-weight:800;color:#7c83fd;margin-bottom:4px}
+.step::after{content:'→';position:absolute;right:-8px;top:50%;transform:translateY(-50%);color:#555;font-size:14px;z-index:1}
+.step:last-child::after{display:none}
+</style>
+</head>
+<body>
+<nav>
+  <span class="nav-brand">🤖 PoseSync 3D</span>
+  <div class="nav-links">
+    <a href="/">Dashboard</a>
+    <a href="/videos">Video Library</a>
+    <a href="/upload_page" class="active">AI Extractor</a>
+  </div>
+</nav>
+<main>
+  <h1>AI Motion Extractor</h1>
+  <p class="subtitle">Upload a dance video → YOLO tracks the person → MediaPipe extracts 33 keypoints per frame → stored in SQLite</p>
+
+  {% if ai_available %}
+    <div class="ai-status ai-on">✅ AI Ready — YOLO + MediaPipe Tasks API (0.10.x)</div>
+  {% else %}
+    <div class="ai-status ai-off">⚠️ AI Unavailable — pose_landmarker_lite.task may be missing</div>
+  {% endif %}
+
+  <!-- Pipeline steps -->
+  <div class="pipeline">
+    <div class="step"><span class="snum">1</span>Upload Video</div>
+    <div class="step"><span class="snum">2</span>YOLO Detection</div>
+    <div class="step"><span class="snum">3</span>MediaPipe Pose</div>
+    <div class="step"><span class="snum">4</span>SQLite Storage</div>
+    <div class="step"><span class="snum">5</span>VRM Animation</div>
+  </div>
+
+  <!-- Drop zone -->
+  <div class="upload-zone" id="drop-zone"
+       onclick="document.getElementById('file-input').click()"
+       ondragover="event.preventDefault();this.classList.add('dragover')"
+       ondragleave="this.classList.remove('dragover')"
+       ondrop="handleDrop(event)">
+    <div class="upload-icon">🎬</div>
+    <div style="font-size:16px;font-weight:600;color:#fff">Drop a dance video here</div>
+    <div class="upload-hint">or click to browse · MP4, MOV, AVI, MKV</div>
+    <div id="file-name"></div>
+  </div>
+  <input type="file" id="file-input" accept="video/*" onchange="onFileSelected(this)">
+
+  <div style="text-align:center;margin-bottom:24px">
+    <button id="upload-btn" class="btn btn-primary" onclick="uploadVideo()" disabled style="display:none">
+      🚀 Extract Pose Data
+    </button>
+  </div>
+
+  <!-- Progress -->
+  <div id="status-box">
+    <div class="progress-wrap"><div id="progress-fill"></div></div>
+    <div id="status-text">Preparing...</div>
+  </div>
+
+  <!-- Result -->
+  <div id="result-area">
+    <h3>✅ Extraction Complete</h3>
+    <div class="result-stat"><span class="lbl">Video FPS</span><span class="val" id="r-fps">—</span></div>
+    <div class="result-stat"><span class="lbl">Stored FPS</span><span class="val" id="r-sfps">—</span></div>
+    <div class="result-stat"><span class="lbl">Total Frames Stored</span><span class="val" id="r-frames">—</span></div>
+    <div class="result-stat"><span class="lbl">Frames with Pose Data</span><span class="val" id="r-pose">—</span></div>
+    <div class="result-stat"><span class="lbl">Saved to SQLite</span><span class="val">✅ dance_videos.pose_data_json</span></div>
+    <a id="view-btn" href="#" class="view-btn">🎭 View VRM Animation →</a>
+  </div>
+</main>
+
+<script>
+const fileInput  = document.getElementById('file-input');
+const uploadBtn  = document.getElementById('upload-btn');
+const statusBox  = document.getElementById('status-box');
+const progFill   = document.getElementById('progress-fill');
+const statusText = document.getElementById('status-text');
+const resultArea = document.getElementById('result-area');
+
+function onFileSelected(input) {
+  if (!input.files.length) return;
+  document.getElementById('file-name').textContent = '📁 ' + input.files[0].name;
+  uploadBtn.style.display = 'inline-block';
+  uploadBtn.disabled = false;
+}
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('dragover');
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  const dt = new DataTransfer();
+  dt.items.add(f);
+  fileInput.files = dt.files;
+  onFileSelected(fileInput);
+}
+
+// Slow crawl while server processes
+let crawlTimer = null;
+function startCrawl(from, to, durationMs) {
+  clearInterval(crawlTimer);
+  let cur = from;
+  const steps    = 80;
+  const stepSize = (to - from) / steps;
+  const interval = durationMs / steps;
+  crawlTimer = setInterval(() => {
+    cur = Math.min(cur + stepSize, to - 0.5);
+    progFill.style.width = cur + '%';
+  }, interval);
+}
+function stopCrawl(finalPct, msg) {
+  clearInterval(crawlTimer);
+  progFill.style.width = finalPct + '%';
+  statusText.textContent = msg;
+}
+
+async function uploadVideo() {
+  const file = fileInput.files[0];
+  if (!file) return;
+
+  uploadBtn.disabled = true;
+  statusBox.style.display = 'block';
+  resultArea.style.display = 'none';
+  progFill.style.width = '8%';
+  statusText.textContent = 'Uploading video to server...';
+
+  const formData = new FormData();
+  formData.append('video', file);
+
+  // Start crawl from 15% → 80% over ~3 minutes (server processing time)
+  setTimeout(() => {
+    progFill.style.width = '15%';
+    statusText.textContent = 'Running YOLOv8 person tracking...';
+    startCrawl(15, 80, 180000);
+  }, 400);
+
+  // Stage labels during crawl
+  const stages = [
+    [15000, 'Extracting MediaPipe pose keypoints per frame...'],
+    [40000, 'Mapping 33 landmarks per frame → SQLite JSON...'],
+    [90000, 'Finalising pose data...'],
+  ];
+  stages.forEach(([delay, msg]) => {
+    setTimeout(() => { if (crawlTimer) statusText.textContent = msg; }, delay);
+  });
+
+  try {
+    const resp = await fetch('/upload', { method: 'POST', body: formData });
+    stopCrawl(90, 'Saving to SQLite database...');
+    await new Promise(r => setTimeout(r, 600));
+
+    const data = await resp.json();
+    if (data.error) {
+      stopCrawl(0, '❌ Error: ' + data.error);
+      uploadBtn.disabled = false;
+      return;
+    }
+
+    stopCrawl(100, '✅ Done!');
+    // Show results
+    document.getElementById('r-fps').textContent    = data.fps + ' fps';
+    document.getElementById('r-sfps').textContent   = data.stored_fps?.toFixed(1) + ' fps';
+    document.getElementById('r-frames').textContent = data.total_frames;
+    document.getElementById('r-pose').textContent   = data.frames_with_pose + ' frames';
+    document.getElementById('view-btn').href        = '/viewer/' + data.video_id;
+    resultArea.style.display = 'block';
+
+  } catch(e) {
+    stopCrawl(0, '❌ Network error: ' + e.message);
+    uploadBtn.disabled = false;
+  }
+}
+</script>
+</body>
+</html>

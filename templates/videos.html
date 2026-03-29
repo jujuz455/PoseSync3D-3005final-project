@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PoseSync 3D - Video Library</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f0f1a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;min-height:100vh}
+nav{background:linear-gradient(135deg,#1a1a2e,#16213e);padding:14px 32px;display:flex;align-items:center;gap:20px;border-bottom:1px solid #2a2a4a;position:sticky;top:0;z-index:100}
+.nav-brand{font-size:20px;font-weight:800;background:linear-gradient(90deg,#e94560,#ff6b9d);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav-links{display:flex;gap:4px;margin-left:auto}
+.nav-links a{padding:7px 14px;border-radius:6px;text-decoration:none;color:#aaa;font-size:13px;transition:.2s}
+.nav-links a:hover,.nav-links a.active{background:#e94560;color:#fff}
+main{max-width:1300px;margin:0 auto;padding:28px 24px}
+h1{font-size:24px;font-weight:700;color:#fff;margin-bottom:4px}
+.subtitle{color:#666;font-size:13px;margin-bottom:24px}
+.panel{background:#1a1a2e;border:1px solid #2a2a4a;border-radius:12px;overflow:hidden;margin-bottom:24px}
+.panel-header{padding:14px 20px;border-bottom:1px solid #2a2a4a;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.panel-header h2{font-size:15px;font-weight:600;color:#fff;margin-right:auto}
+.sql-note{font-size:11px;color:#555;background:#13131f;padding:3px 10px;border-radius:20px;border:1px solid #2a2a4a}
+table{width:100%;border-collapse:collapse}
+th{padding:10px 16px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#888;border-bottom:1px solid #2a2a4a}
+td{padding:10px 16px;font-size:13px;border-bottom:1px solid #1e1e30;vertical-align:middle}
+tr:hover td{background:#1f1f35}
+.btn{padding:7px 16px;border:none;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;transition:.2s;text-decoration:none;display:inline-block}
+.btn-primary{background:#e94560;color:#fff}.btn-primary:hover{background:#c73650}
+.btn-danger{background:#c0392b;color:#fff}.btn-danger:hover{background:#e74c3c}
+.btn-purple{background:#6c3bbc;color:#fff}.btn-purple:hover{background:#8e44ad}
+.btn-teal{background:#1a7a5e;color:#fff}.btn-teal:hover{background:#27ae60}
+.tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:600;background:#2e1a4a;color:#c39bd3;border:1px solid #6c3bbc;margin:1px}
+.pose-badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:600}
+.pose-yes{background:#0d3d21;color:#2ecc71;border:1px solid #27ae60}
+.pose-no{background:#2a2a3a;color:#555;border:1px solid #333}
+.add-form{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 20px;border-top:1px solid #2a2a4a;background:#13131f}
+.add-form input,.add-form select{background:#0f0f1a;border:1px solid #2a2a4a;color:#e0e0e0;padding:7px 12px;border-radius:7px;font-size:13px;outline:none;flex:1;min-width:120px}
+.add-form input:focus,.add-form select:focus{border-color:#e94560}
+.inline-form{display:inline-flex;gap:5px;align-items:center}
+/* N:N highlight box */
+.nn-info{background:#1a1235;border:1px solid #6c3bbc;border-radius:10px;padding:14px 18px;margin-bottom:20px;font-size:13px;color:#c39bd3;line-height:1.7}
+.nn-info code{background:#2a1a4a;padding:2px 6px;border-radius:4px;font-size:12px;color:#e0e0e0}
+</style>
+</head>
+<body>
+<nav>
+  <span class="nav-brand">🤖 PoseSync 3D</span>
+  <div class="nav-links">
+    <a href="/">Dashboard</a>
+    <a href="/videos" class="active">Video Library</a>
+    <a href="/upload_page">AI Extractor</a>
+  </div>
+</nav>
+<main>
+  <h1>Video Library</h1>
+  <p class="subtitle">Demonstrating N:N relationships — dance_videos ↔ motion_styles via video_style_tags</p>
+
+  <!-- N:N explanation -->
+  <div class="nn-info">
+    <strong>N:N Relationship Demo:</strong> Each video can have <em>multiple</em> style tags, and each style tag can apply to <em>multiple</em> videos.<br>
+    SQL: <code>LEFT JOIN video_style_tags ON video_id</code> + <code>LEFT JOIN motion_styles ON style_id</code> + <code>GROUP_CONCAT(style_name, ', ')</code>
+  </div>
+
+  <!-- Video Table -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>🎬 Dance Videos</h2>
+      <span class="sql-note">GROUP_CONCAT JOIN — dance_videos × motion_styles (N:N)</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Title</th><th>FPS</th><th>Codec</th>
+          <th>Uploader</th><th>Style Tags (N:N)</th><th>AI Pose</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for v in videos %}
+        <tr>
+          <td style="color:#555">{{ v.video_id }}</td>
+          <td style="font-weight:600;color:#fff">{{ v.title }}</td>
+          <td>{{ v.fps }}</td>
+          <td><span style="color:#888">{{ v.codec }}</span></td>
+          <td>{{ v.username or '—' }}</td>
+          <td>
+            {% if v.style_names %}
+              {% for tag in v.style_names.split(', ') %}
+                <span class="tag">{{ tag }}</span>
+              {% endfor %}
+            {% else %}
+              <span style="color:#555;font-size:12px">No tags</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if v.has_pose %}
+              <span class="pose-badge pose-yes">✅ AI Extracted</span>
+            {% else %}
+              <span class="pose-badge pose-no">No Data</span>
+            {% endif %}
+          </td>
+          <td style="white-space:nowrap">
+            {% if v.has_pose %}
+              <a href="/viewer/{{ v.video_id }}" class="btn btn-teal" style="margin-right:4px">🎭 View VRM</a>
+            {% endif %}
+            <form method="POST" action="/delete_video/{{ v.video_id }}" class="inline-form"
+                  onsubmit="return confirm('Delete video and all its tasks/tags?')">
+              <button type="submit" class="btn btn-danger">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+
+    <!-- Add Style Tag (N:N INSERT) -->
+    <form method="POST" action="/add_style_tag" class="add-form">
+      <span style="font-size:12px;color:#888;white-space:nowrap">Tag Video:</span>
+      <select name="video_id" required>
+        <option value="">— Video —</option>
+        {% for v in videos %}<option value="{{ v.video_id }}">{{ v.title[:30] }}</option>{% endfor %}
+      </select>
+      <select name="style_id" required>
+        <option value="">— Style —</option>
+        {% for s in all_styles %}<option value="{{ s.style_id }}">{{ s.style_name }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-purple">+ Add Tag (INSERT video_style_tags)</button>
+    </form>
+  </div>
+
+  <!-- Add Video -->
+  <div class="panel">
+    <div class="panel-header"><h2>➕ Add Video Manually</h2></div>
+    <form method="POST" action="/add_video" class="add-form">
+      <input type="text" name="title" placeholder="Video Title" required style="flex:2">
+      <input type="number" name="fps" placeholder="FPS" value="30" min="1" max="240" style="max-width:90px">
+      <select name="codec">
+        <option value="H.264">H.264</option>
+        <option value="H.265">H.265</option>
+        <option value="VP9">VP9</option>
+        <option value="AI Processed">AI Processed</option>
+      </select>
+      <select name="uploader_id">
+        {% for u in users %}<option value="{{ u.user_id }}">{{ u.username }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary">Add Video (INSERT)</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

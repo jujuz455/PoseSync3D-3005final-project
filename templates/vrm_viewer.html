@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PoseSync 3D - VRM Viewer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0d0d1a; color: #fff; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+        #canvas-wrap { position: fixed; inset: 0; }
+
+        .nav {
+            position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent);
+            padding: 12px 24px; display: flex; align-items: center; gap: 16px;
+        }
+        .nav .logo { font-size: 18px; font-weight: 700; }
+        .nav .title { color: #aaa; font-size: 14px; }
+        .nav a {
+            margin-left: auto; padding: 7px 16px; background: rgba(255,255,255,0.1);
+            color: #fff; text-decoration: none; border-radius: 6px; font-size: 13px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .nav a:hover { background: rgba(255,255,255,0.2); }
+        .nav a + a { margin-left: 6px; }
+
+        .info {
+            position: fixed; top: 60px; left: 20px; z-index: 10;
+            background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 10px; padding: 14px 18px; min-width: 200px;
+            backdrop-filter: blur(8px);
+        }
+        .info-row { font-size: 12px; color: #aaa; margin-bottom: 4px; }
+        .info-row span { color: #fff; font-weight: 600; }
+
+        .controls {
+            position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
+            background: linear-gradient(to top, rgba(0,0,0,0.85), transparent);
+            padding: 20px 24px 16px;
+        }
+        .progress-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+        #progress-bar {
+            flex: 1; -webkit-appearance: none; height: 5px;
+            background: rgba(255,255,255,0.2); border-radius: 3px; cursor: pointer; outline: none;
+        }
+        #progress-bar::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 14px; height: 14px;
+            background: #e94560; border-radius: 50%; cursor: pointer;
+        }
+        .time-label { font-size: 12px; color: #aaa; min-width: 90px; text-align: right; }
+        .btn-row { display: flex; align-items: center; gap: 10px; }
+        .ctrl-btn {
+            padding: 8px 20px; border: none; border-radius: 6px; cursor: pointer;
+            font-size: 14px; font-weight: bold;
+        }
+        .btn-play  { background: #e94560; color: #fff; min-width: 90px; }
+        .btn-reset { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.2); }
+        #speed-select {
+            background: rgba(255,255,255,0.1); color: #fff;
+            border: 1px solid rgba(255,255,255,0.2); border-radius: 6px;
+            padding: 7px 10px; font-size: 13px; cursor: pointer;
+        }
+
+        /* Loading overlay */
+        #loading {
+            position: fixed; inset: 0; z-index: 100;
+            background: #0d0d1a; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 20px;
+        }
+        #loading h2 { font-size: 22px; color: #e94560; }
+        .load-bar-wrap { width: 300px; background: rgba(255,255,255,0.1); border-radius: 10px; height: 6px; overflow: hidden; }
+        #load-bar { height: 100%; background: linear-gradient(90deg, #ff9800, #e94560); border-radius: 10px; transition: width 0.4s; }
+        #load-msg { font-size: 13px; color: #888; max-width: 380px; text-align: center; }
+        #load-err  { font-size: 12px; color: #e74c3c; max-width: 400px; text-align: center; display: none;
+                     background: rgba(231,76,60,0.1); border: 1px solid #e74c3c; border-radius: 8px; padding: 10px 14px; }
+    </style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="loading">
+    <h2>🤖 PoseSync 3D</h2>
+    <div class="load-bar-wrap"><div id="load-bar" style="width:5%"></div></div>
+    <div id="load-msg">Initialising…</div>
+    <div id="load-err"></div>
+    <a href="/" style="color:#aaa; font-size:12px; text-decoration:none; margin-top:10px;">← Back to Dashboard</a>
+</div>
+
+<div id="canvas-wrap"></div>
+
+<div class="nav">
+    <span class="logo">PoseSync 3D</span>
+    <span class="title">{{ video_title }}</span>
+    <a href="/">← Dashboard</a>
+    <a href="/videos">Video Library</a>
+</div>
+
+<div class="info">
+    <div class="info-row">Video: <span>{{ video_title }}</span></div>
+    <div class="info-row">Frame: <span id="frame-counter">— / —</span></div>
+    <div class="info-row">Time:  <span id="time-counter">0.0s</span></div>
+    <div class="info-row">FPS:   <span id="fps-display">—</span></div>
+    <div style="font-size:11px; color:#555; margin-top:6px;">Drag to orbit · Scroll to zoom</div>
+</div>
+
+<div class="controls">
+    <div class="progress-row">
+        <input type="range" id="progress-bar" min="0" value="0" step="1">
+        <span class="time-label" id="time-label">0.0s / 0.0s</span>
+    </div>
+    <div class="btn-row">
+        <button class="ctrl-btn btn-play"  id="play-btn"  onclick="togglePlay()">▶ Play</button>
+        <button class="ctrl-btn btn-reset"              onclick="resetPlayback()">⏮ Reset</button>
+        <label style="font-size:13px; color:#aaa;">Speed</label>
+        <select id="speed-select" onchange="playbackSpeed = parseFloat(this.value)">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+        </select>
+        <span style="font-size:11px; color:#555; margin-left:auto;">Orbit: drag / scroll / right-click</span>
+    </div>
+</div>
+
+<!-- KalidoKit loaded as plain script BEFORE the ES module -->
+<script src="https://cdn.jsdelivr.net/npm/kalidokit@1.1.7/dist/kalidokit.umd.js"
+        onerror="document.getElementById('load-err').style.display='block';
+                 document.getElementById('load-err').textContent='Warning: KalidoKit CDN failed — fallback pose mode will be used.';"></script>
+
+<script type="module">
+// Catch any uncaught JS errors and show on loading screen
+window.onerror = (msg, src, line) => {
+    const el = document.getElementById('load-err');
+    el.style.display = 'block';
+    el.textContent = `JS Error: ${msg} (line ${line})`;
+};
+
+// ── Data injected by Flask ──────────────────────────────────────────
+const VRM_URL   = '{{ vrm_url }}';
+const POSE_DATA = {{ pose_data_json | safe }};
+
+const totalFrames = POSE_DATA.frames ? POSE_DATA.frames.length : 0;
+const storedFPS   = POSE_DATA.fps   || 15;
+const frameDur    = 1 / storedFPS;
+
+// ── Loading helpers ─────────────────────────────────────────────────
+function setLoad(pct, msg) {
+    document.getElementById('load-bar').style.width = pct + '%';
+    document.getElementById('load-msg').textContent = msg;
+}
+function showErr(msg) {
+    const el = document.getElementById('load-err');
+    el.style.display = 'block';
+    el.textContent   = msg;
+    document.getElementById('load-msg').textContent = 'See error below ↓';
+}
+
+// ── Check VRM reachability before importing Three.js ───────────────
+setLoad(8, 'Checking VRM file…');
+try {
+    const probe = await fetch(VRM_URL, { method: 'HEAD' });
+    if (!probe.ok) showErr(`VRM file not found (${probe.status}): ${VRM_URL}`);
+} catch(e) {
+    showErr(`Cannot reach VRM file: ${e.message}`);
+}
+
+// ── Dynamic imports so errors are visible ──────────────────────────
+setLoad(15, 'Loading Three.js…');
+let THREE, OrbitControls, GLTFLoader, VRMLoaderPlugin, VRMHumanBoneName;
+try {
+    THREE = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js');
+    setLoad(30, 'Loading OrbitControls…');
+    ({ OrbitControls } = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/controls/OrbitControls.js'));
+    setLoad(45, 'Loading GLTFLoader…');
+    ({ GLTFLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/loaders/GLTFLoader.js'));
+    setLoad(55, 'Loading @pixiv/three-vrm…');
+    ({ VRMLoaderPlugin, VRMHumanBoneName } = await import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@2.1.1/lib/three-vrm.module.js'));
+} catch(e) {
+    showErr(`Failed to load 3D libraries: ${e.message}. Check internet connection.`);
+    throw e;
+}
+
+// ── Three.js Scene ──────────────────────────────────────────────────
+setLoad(60, 'Building 3D scene…');
+const container = document.getElementById('canvas-wrap');
+const renderer  = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+container.appendChild(renderer.domElement);
+
+const scene  = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0d1a);
+scene.fog = new THREE.FogExp2(0x0d0d1a, 0.03);
+
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 1.2, 3.8);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.9, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.update();
+
+// Lights
+scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+const key = new THREE.DirectionalLight(0xffffff, 1.2);
+key.position.set(2, 5, 3); key.castShadow = true; scene.add(key);
+const fill = new THREE.DirectionalLight(0x8899ff, 0.4);
+fill.position.set(-3, 2, -2); scene.add(fill);
+
+// Grid
+scene.add(new THREE.GridHelper(10, 20, 0x223344, 0x1a2030));
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ── VRM Loading ─────────────────────────────────────────────────────
+setLoad(65, `Loading VRM model…`);
+let vrm = null;
+const loader = new GLTFLoader();
+loader.register(parser => new VRMLoaderPlugin(parser));
+
+await new Promise((resolve) => {
+    loader.load(VRM_URL,
+        (gltf) => {
+            vrm = gltf.userData.vrm;
+            if (!vrm) {
+                showErr('VRM loaded but gltf.userData.vrm is undefined. Is this a valid VRM2 file?');
+                resolve(); return;
+            }
+            vrm.scene.rotation.y = Math.PI;   // face camera
+            scene.add(vrm.scene);
+            resolve();
+        },
+        (prog) => {
+            const pct = prog.total ? Math.round(65 + (prog.loaded / prog.total) * 25) : 78;
+            setLoad(pct, `Loading VRM… ${Math.round(prog.loaded / 1024)} KB`);
+        },
+        (err) => {
+            showErr(`VRM load error: ${err.message || err}`);
+            resolve();
+        }
+    );
+});
+
+// Done!
+setLoad(100, 'Ready!');
+setTimeout(() => { document.getElementById('loading').style.display = 'none'; }, 350);
+
+document.getElementById('fps-display').textContent =
+    totalFrames > 0 ? `${storedFPS.toFixed(1)} fps stored` : '— (no pose data)';
+
+// ── Pose Application ────────────────────────────────────────────────
+function applyPoseFrame(joints) {
+    if (!vrm || !joints || joints.length < 33) {
+        if (vrm) vrm.humanoid.resetNormalizedPose();
+        return;
+    }
+
+    // Safe KalidoKit access — never crashes even if library not loaded
+    const KK = window.Kalidokit;
+    if (!KK || !KK.Pose) {
+        applyPoseFallback(joints);
+        return;
+    }
+
+    const poseLM  = joints.map(j => ({ x: j.x, y: j.y, z: j.z || 0, visibility: j.v || 0 }));
+    const worldLM = joints.map(j => ({
+        x: j.wx !== undefined ? j.wx : j.x,
+        y: j.wy !== undefined ? j.wy : j.y,
+        z: j.wz !== undefined ? j.wz : (j.z || 0),
+        visibility: j.v || 0
+    }));
+
+    let rig;
+    try {
+        rig = KK.Pose.solve(worldLM, poseLM, {
+            runtime: 'mediapipe',
+            imageSize: { width: POSE_DATA.width || 1280, height: POSE_DATA.height || 720 },
+            enableLegs: true
+        });
+    } catch(e) { applyPoseFallback(joints); return; }
+    if (!rig) return;
+
+    const H    = vrm.humanoid;
+    const lerp = 0.4;
+
+    function rigRot(name, euler, damp = 1) {
+        const bone = H.getNormalizedBoneNode(name);
+        if (!bone || !euler) return;
+        bone.quaternion.slerp(
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(
+                (euler.x || 0) * damp, (euler.y || 0) * damp, (euler.z || 0) * damp, 'XYZ'
+            )), lerp
+        );
+    }
+    function rigPos(name, pos, damp = 1) {
+        const bone = H.getNormalizedBoneNode(name);
+        if (!bone || !pos) return;
+        bone.position.lerp(
+            new THREE.Vector3((pos.x || 0) * damp, (pos.y || 0) * damp, (pos.z || 0) * damp), 0.07
+        );
+    }
+
+    rigRot(VRMHumanBoneName.Hips,          rig.Hips?.rotation,  1);
+    rigPos(VRMHumanBoneName.Hips,          rig.Hips?.worldPosition, 1);
+    rigRot(VRMHumanBoneName.Chest,         rig.Spine,  0.25);
+    rigRot(VRMHumanBoneName.Spine,         rig.Spine,  0.45);
+    rigRot(VRMHumanBoneName.RightUpperArm, rig.RightUpperArm, 1);
+    rigRot(VRMHumanBoneName.RightLowerArm, rig.RightLowerArm, 1);
+    rigRot(VRMHumanBoneName.LeftUpperArm,  rig.LeftUpperArm,  1);
+    rigRot(VRMHumanBoneName.LeftLowerArm,  rig.LeftLowerArm,  1);
+    rigRot(VRMHumanBoneName.LeftUpperLeg,  rig.LeftUpperLeg,  1);
+    rigRot(VRMHumanBoneName.LeftLowerLeg,  rig.LeftLowerLeg,  1);
+    rigRot(VRMHumanBoneName.RightUpperLeg, rig.RightUpperLeg, 1);
+    rigRot(VRMHumanBoneName.RightLowerLeg, rig.RightLowerLeg, 1);
+    if (rig.Head) rigRot(VRMHumanBoneName.Head, rig.Head, 1);
+    if (rig.Neck) rigRot(VRMHumanBoneName.Neck, rig.Neck, 0.7);
+
+    vrm.update(0);
+}
+
+// Fallback: direct bone rotation without KalidoKit
+function applyPoseFallback(joints) {
+    if (!vrm) return;
+    const H = vrm.humanoid;
+    H.resetNormalizedPose();
+    const BONE_MAP = [
+        [VRMHumanBoneName.LeftUpperArm,  11, 13, new THREE.Vector3(-1, 0, 0)],
+        [VRMHumanBoneName.LeftLowerArm,  13, 15, new THREE.Vector3(-1, 0, 0)],
+        [VRMHumanBoneName.RightUpperArm, 12, 14, new THREE.Vector3( 1, 0, 0)],
+        [VRMHumanBoneName.RightLowerArm, 14, 16, new THREE.Vector3( 1, 0, 0)],
+        [VRMHumanBoneName.LeftUpperLeg,  23, 25, new THREE.Vector3( 0,-1, 0)],
+        [VRMHumanBoneName.LeftLowerLeg,  25, 27, new THREE.Vector3( 0,-1, 0)],
+        [VRMHumanBoneName.RightUpperLeg, 24, 26, new THREE.Vector3( 0,-1, 0)],
+        [VRMHumanBoneName.RightLowerLeg, 26, 28, new THREE.Vector3( 0,-1, 0)],
+    ];
+    for (const [name, fi, ti, rest] of BONE_MAP) {
+        const bone = H.getNormalizedBoneNode(name);
+        if (!bone) continue;
+        const f = joints[fi], t = joints[ti];
+        if (!f || !t || (f.v || 0) < 0.3 || (t.v || 0) < 0.3) continue;
+        const dir = new THREE.Vector3(t.x - f.x, -(t.y - f.y), 0).normalize();
+        if (dir.length() < 0.01) continue;
+        const q = new THREE.Quaternion();
+        try { q.setFromUnitVectors(rest.clone().normalize(), dir); } catch(e) { continue; }
+        bone.quaternion.copy(q);
+    }
+    vrm.update(0);
+}
+
+// ── Playback ────────────────────────────────────────────────────────
+let isPlaying     = false;
+let currentFrame  = 0;
+let playbackSpeed = 1.0;
+let accumTime     = 0;
+let lastTs        = null;
+
+const progressBar = document.getElementById('progress-bar');
+progressBar.max   = Math.max(0, totalFrames - 1);
+
+progressBar.addEventListener('input', () => {
+    currentFrame = parseInt(progressBar.value);
+    updateUI();
+    applyPoseFrame(POSE_DATA.frames?.[currentFrame]?.joints || null);
+});
+
+function updateUI() {
+    progressBar.value = currentFrame;
+    const t   = currentFrame / storedFPS;
+    const tot = totalFrames  / storedFPS;
+    document.getElementById('frame-counter').textContent = `${currentFrame + 1} / ${totalFrames || '—'}`;
+    document.getElementById('time-counter').textContent  = t.toFixed(2) + 's';
+    document.getElementById('time-label').textContent    = `${t.toFixed(1)}s / ${tot.toFixed(1)}s`;
+}
+
+window.togglePlay = () => {
+    if (totalFrames === 0) {
+        alert('No pose data — upload a video through the AI Extractor first.');
+        return;
+    }
+    isPlaying = !isPlaying;
+    document.getElementById('play-btn').textContent = isPlaying ? '⏸ Pause' : '▶ Play';
+    if (isPlaying) lastTs = null;
+};
+
+window.resetPlayback = () => {
+    isPlaying    = false;
+    currentFrame = 0;
+    accumTime    = 0;
+    document.getElementById('play-btn').textContent = '▶ Play';
+    updateUI();
+    if (vrm) vrm.humanoid.resetNormalizedPose();
+};
+
+// ── Render Loop ─────────────────────────────────────────────────────
+function animate(ts) {
+    requestAnimationFrame(animate);
+    if (isPlaying && totalFrames > 0) {
+        const elapsed = lastTs != null ? (ts - lastTs) / 1000 : 0;
+        lastTs = ts;
+        accumTime += elapsed * playbackSpeed;
+        while (accumTime >= frameDur) {
+            accumTime   -= frameDur;
+            currentFrame = (currentFrame + 1) % totalFrames;
+        }
+        applyPoseFrame(POSE_DATA.frames?.[currentFrame]?.joints || null);
+        updateUI();
+    } else { lastTs = ts; }
+
+    controls.update();
+    if (vrm) vrm.update(1 / 60);
+    renderer.render(scene, camera);
+}
+
+updateUI();
+animate(0);
+</script>
+</body>
+</html>

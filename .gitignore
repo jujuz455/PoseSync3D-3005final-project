@@ -1,0 +1,30 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Database (regenerated on first run)
+*.db
+*.sqlite3
+
+# Large AI model binaries (download instructions in README)
+*.task
+*.pt
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# User-uploaded videos
+static/uploads/*.mp4
+static/uploads/*.mov
+static/uploads/*.avi
+static/uploads/*.mkv
+static/uploads/*.webm
+
+# Generated / temp
+er_diagram.png
+demo_script.md
+readme.txt

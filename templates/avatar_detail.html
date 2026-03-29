@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PoseSync 3D - Avatar Detail</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f0f1a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;min-height:100vh}
+nav{background:linear-gradient(135deg,#1a1a2e,#16213e);padding:14px 32px;display:flex;align-items:center;gap:20px;border-bottom:1px solid #2a2a4a;position:sticky;top:0;z-index:100}
+.nav-brand{font-size:20px;font-weight:800;background:linear-gradient(90deg,#e94560,#ff6b9d);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav-links{display:flex;gap:4px;margin-left:auto}
+.nav-links a{padding:7px 14px;border-radius:6px;text-decoration:none;color:#aaa;font-size:13px;transition:.2s}
+.nav-links a:hover{background:#e94560;color:#fff}
+main{max-width:900px;margin:0 auto;padding:32px 24px}
+.back{display:inline-flex;align-items:center;gap:6px;color:#7c83fd;text-decoration:none;font-size:13px;margin-bottom:24px}
+.back:hover{color:#e94560}
+/* Avatar hero */
+.hero{background:linear-gradient(135deg,#1a1a2e,#16213e);border:1px solid #2a2a4a;border-radius:16px;padding:32px;display:flex;gap:28px;align-items:center;margin-bottom:28px}
+.hero-icon{font-size:72px;line-height:1}
+.hero-name{font-size:28px;font-weight:800;color:#fff;margin-bottom:6px}
+.hero-type{color:#7c83fd;font-size:14px;font-weight:600;margin-bottom:12px}
+.hero-meta{display:flex;gap:16px;flex-wrap:wrap}
+.meta-chip{background:#13131f;border:1px solid #2a2a4a;border-radius:20px;padding:4px 14px;font-size:12px;color:#aaa}
+/* SQL note */
+.sql-note{background:#13131f;border:1px solid #2a2a4a;border-radius:8px;padding:12px 16px;font-family:monospace;font-size:12px;color:#7c83fd;margin-bottom:20px;line-height:1.6}
+/* Panel */
+.panel{background:#1a1a2e;border:1px solid #2a2a4a;border-radius:12px;overflow:hidden}
+.panel-header{padding:14px 20px;border-bottom:1px solid #2a2a4a;display:flex;align-items:center;gap:10px}
+.panel-header h2{font-size:15px;font-weight:600;color:#fff}
+.count-badge{background:#e94560;color:#fff;border-radius:20px;padding:2px 10px;font-size:11px;font-weight:700}
+table{width:100%;border-collapse:collapse}
+th{padding:10px 16px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#888;border-bottom:1px solid #2a2a4a}
+td{padding:12px 16px;font-size:13px;border-bottom:1px solid #1e1e30;vertical-align:middle}
+tr:hover td{background:#1f1f35}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700}
+.badge-Completed{background:#0d3d21;color:#2ecc71;border:1px solid #27ae60}
+.badge-Processing{background:#3d2e0d;color:#f39c12;border:1px solid #e67e22}
+.badge-Pending{background:#3d1010;color:#e74c3c;border:1px solid #c0392b}
+.badge-Failed{background:#2a0d0d;color:#e74c3c;border:1px solid #922b21}
+.progress-wrap{width:90px;background:#2a2a4a;border-radius:20px;height:6px;display:inline-block;vertical-align:middle}
+.progress-fill{height:6px;border-radius:20px;background:linear-gradient(90deg,#e94560,#ff6b9d)}
+.empty-state{text-align:center;padding:40px;color:#555}
+</style>
+</head>
+<body>
+<nav>
+  <span class="nav-brand">🤖 PoseSync 3D</span>
+  <div class="nav-links">
+    <a href="/">Dashboard</a>
+    <a href="/videos">Video Library</a>
+    <a href="/upload_page">AI Extractor</a>
+  </div>
+</nav>
+<main>
+  <a href="/" class="back">← Back to Dashboard</a>
+
+  {% if avatar %}
+  <div class="hero">
+    <div class="hero-icon">🤖</div>
+    <div>
+      <div class="hero-name">{{ avatar.avatar_name }}</div>
+      <div class="hero-type">{{ avatar.rigging_type }}</div>
+      <div class="hero-meta">
+        <span class="meta-chip">ID: {{ avatar.avatar_id }}</span>
+        <span class="meta-chip">Model: {{ avatar.model_file }}</span>
+        <span class="meta-chip">Created: {{ avatar.created_at[:10] if avatar.created_at else '—' }}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SQL explanation (secondary drill-down query) -->
+  <div class="sql-note">
+    <span style="color:#888">-- Secondary drill-down query (R3.6 refinement query)</span><br>
+    SELECT v.title, rt.status, rt.progress_percent<br>
+    FROM render_tasks rt<br>
+    &nbsp;&nbsp;JOIN dance_videos v ON rt.video_id = v.video_id<br>
+    WHERE rt.avatar_id = <span style="color:#e94560">{{ avatar.avatar_id }}</span>
+    ORDER BY rt.status DESC;
+  </div>
+
+  <!-- Rendered Videos -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>🎬 Render History for {{ avatar.avatar_name }}</h2>
+      <span class="count-badge">{{ rendered_videos | length }} task(s)</span>
+    </div>
+    {% if rendered_videos %}
+    <table>
+      <thead>
+        <tr><th>Video Title</th><th>Status</th><th>Progress</th><th>Task #</th></tr>
+      </thead>
+      <tbody>
+      {% for rv in rendered_videos %}
+        <tr>
+          <td style="font-weight:600;color:#fff">{{ rv.title }}</td>
+          <td><span class="badge badge-{{ rv.status }}">{{ rv.status }}</span></td>
+          <td>
+            <div class="progress-wrap">
+              <div class="progress-fill" style="width:{{ rv.progress_percent }}%"></div>
+            </div>
+            <span style="font-size:11px;color:#888;margin-left:8px">{{ rv.progress_percent }}%</span>
+          </td>
+          <td style="color:#555">#{{ rv.task_id }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+      <div style="font-size:40px;margin-bottom:12px">📭</div>
+      <div>No render tasks assigned to this avatar yet.</div>
+      <a href="/" style="color:#7c83fd;font-size:13px;text-decoration:none;display:inline-block;margin-top:8px">Go to Dashboard to assign tasks →</a>
+    </div>
+    {% endif %}
+  </div>
+  {% else %}
+    <div style="text-align:center;padding:60px;color:#555">Avatar not found.</div>
+  {% endif %}
+</main>
+</body>
+</html>
