@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PoseSync 3D - Live Mode</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0d0d1a;color:#fff;font-family:'Segoe UI',sans-serif;overflow:hidden}
+
+/* Nav */
+.nav{position:fixed;top:0;left:0;right:0;z-index:20;padding:10px 20px;
+  background:linear-gradient(to bottom,rgba(0,0,0,.85),transparent);
+  display:flex;align-items:center;gap:14px}
+.nav-brand{font-size:17px;font-weight:800;background:linear-gradient(90deg,#e94560,#ff6b9d);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav a{padding:6px 14px;border-radius:6px;text-decoration:none;color:#aaa;font-size:13px;
+  border:1px solid rgba(255,255,255,.15)}
+.nav a:hover{background:rgba(255,255,255,.1);color:#fff}
+.nav a.active{background:#e94560;color:#fff;border-color:#e94560}
+
+/* Split layout: camera left, VRM right */
+#layout{display:grid;grid-template-columns:1fr 1fr;height:100vh}
+#camera-panel{position:relative;border-right:1px solid #1e1e30}
+#vrm-panel{position:relative}
+
+/* Camera feed */
+#camera-video{width:100%;height:100%;object-fit:cover;opacity:.85}
+#camera-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
+/* Status overlay */
+.overlay-panel{position:absolute;top:56px;left:12px;z-index:10;
+  background:rgba(0,0,0,.65);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:12px 16px;min-width:200px}
+.stat-row{font-size:12px;color:#aaa;margin-bottom:4px}
+.stat-row span{color:#fff;font-weight:600}
+.stat-row.ok span{color:#2ecc71}
+.stat-row.warn span{color:#f39c12}
+
+/* Bottom controls */
+.controls{position:absolute;bottom:0;left:0;right:0;z-index:10;
+  background:linear-gradient(to top,rgba(0,0,0,.9),transparent);
+  padding:18px 20px 14px;display:flex;flex-direction:column;gap:10px}
+.btn-row{display:flex;gap:10px;align-items:center}
+.btn{padding:9px 22px;border:none;border-radius:7px;cursor:pointer;
+  font-size:14px;font-weight:700;transition:.2s}
+.btn-start{background:#2ecc71;color:#000}
+.btn-start:hover{background:#27ae60}
+.btn-start:disabled{opacity:.4;cursor:not-allowed}
+.btn-stop{background:#e94560;color:#fff}
+.btn-stop:hover{background:#c0392b}
+.btn-neutral{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2)}
+.btn-neutral:hover{background:rgba(255,255,255,.2)}
+.fps-badge{font-size:12px;color:#888;margin-left:auto}
+
+/* Mode tabs */
+.mode-tabs{display:flex;gap:6px;margin-bottom:2px}
+.tab{padding:6px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;
+  border:1px solid #2a2a4a;color:#888;background:#13131f;transition:.2s}
+.tab.active{background:#e94560;color:#fff;border-color:#e94560}
+
+/* Streaming upload progress */
+#upload-progress{display:none;flex-direction:column;gap:6px}
+.prog-wrap{background:rgba(255,255,255,.1);border-radius:20px;height:5px;overflow:hidden}
+#prog-fill{height:5px;background:linear-gradient(90deg,#e94560,#ff6b9d);
+  border-radius:20px;width:0%;transition:width .3s}
+#prog-msg{font-size:12px;color:#aaa}
+
+/* WebRTC info badge */
+.rtc-badge{position:absolute;top:56px;right:12px;z-index:10;
+  background:rgba(0,0,0,.65);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.08);border-radius:10px;
+  padding:10px 14px;font-size:11px;color:#555;line-height:1.7;max-width:210px}
+.rtc-badge strong{color:#7c83fd}
+
+/* AI unavailable warning */
+#ai-warn{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.8);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#ai-warn h2{color:#e94560;font-size:22px}
+#ai-warn p{color:#aaa;font-size:14px;max-width:400px;text-align:center;line-height:1.7}
+</style>
+</head>
+<body>
+
+{% if not ai_available %}
+<div id="ai-warn">
+  <h2>⚠️ AI Not Available</h2>
+  <p>The server could not load YOLO or MediaPipe.<br>
+     Make sure <code>pose_landmarker_lite.task</code> exists and all packages are installed.</p>
+  <a href="/" style="color:#7c83fd;font-size:13px">← Back to Dashboard</a>
+</div>
+{% endif %}
+
+<nav class="nav">
+  <span class="nav-brand">🤖 PoseSync 3D</span>
+  <a href="/">Dashboard</a>
+  <a href="/videos">Library</a>
+  <a href="/upload_page">Upload</a>
+  <a href="/live" class="active">Live Mode</a>
+</nav>
+
+<div id="layout">
+  <!-- Camera panel -->
+  <div id="camera-panel">
+    <video id="camera-video" autoplay muted playsinline></video>
+    <canvas id="camera-canvas"></canvas>
+
+    <!-- Status -->
+    <div class="overlay-panel">
+      <div class="stat-row">Mode: <span id="mode-label">Idle</span></div>
+      <div class="stat-row">Camera: <span id="cam-status">Off</span></div>
+      <div class="stat-row ok">Pose FPS: <span id="pose-fps">—</span></div>
+      <div class="stat-row">Latency: <span id="latency">—</span></div>
+      <div class="stat-row">Joints: <span id="joint-count">—</span></div>
+      <div style="margin-top:8px;font-size:11px;color:#444">WebSocket transport active</div>
+    </div>
+
+    <!-- WebRTC architecture note -->
+    <div class="rtc-badge">
+      <strong>Transport layer</strong><br>
+      Current: WebSocket (SocketIO)<br>
+      Production: WebRTC RTP video track<br>
+      → RTCDataChannel for pose return<br>
+      <span style="color:#2ecc71">✓ Same data, zero config</span>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <!-- Mode tabs -->
+      <div class="mode-tabs">
+        <div class="tab active" onclick="setMode('live')"   id="tab-live">📷 Live Camera</div>
+        <div class="tab"        onclick="setMode('stream')" id="tab-stream">📤 Stream Upload</div>
+      </div>
+
+      <!-- Live controls -->
+      <div id="ctrl-live" class="btn-row">
+        <button class="btn btn-start" id="btn-start-cam" onclick="startCamera()">Start Camera</button>
+        <button class="btn btn-stop"  id="btn-stop-cam"  onclick="stopCamera()" style="display:none">Stop</button>
+        <span class="fps-badge" id="fps-badge"></span>
+      </div>
+
+      <!-- Stream upload controls -->
+      <div id="ctrl-stream" style="display:none">
+        <div class="btn-row" style="margin-bottom:8px">
+          <input type="file" id="stream-file" accept="video/*" onchange="onStreamFile(this)"
+                 style="display:none">
+          <button class="btn btn-neutral" onclick="document.getElementById('stream-file').click()">
+            Choose Video
+          </button>
+          <button class="btn btn-start" id="btn-stream-go" onclick="startStreamUpload()" disabled>
+            Stream &amp; Animate
+          </button>
+          <span id="stream-filename" style="font-size:12px;color:#888;margin-left:6px"></span>
+        </div>
+        <div id="upload-progress">
+          <div class="prog-wrap"><div id="prog-fill"></div></div>
+          <div id="prog-msg">Uploading…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VRM viewer panel -->
+  <div id="vrm-panel"></div>
+</div>
+
+<!-- Socket.IO client -->
+<script src="https://cdn.jsdelivr.net/npm/socket.io@4.7.5/client-dist/socket.io.min.js"></script>
+<!-- KalidoKit must be plain script before ES module -->
+<script src="https://cdn.jsdelivr.net/npm/kalidokit@1.1.7/dist/kalidokit.umd.js"></script>
+
+<script type="module">
+const VRM_URL = '{{ vrm_url }}';
+
+// ── Three.js + VRM setup ───────────────────────────────────────────
+let THREE, OrbitControls, GLTFLoader, VRMLoaderPlugin, VRMHumanBoneName, vrm;
+
+async function initThree() {
+  THREE          = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js');
+  ({OrbitControls} = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/controls/OrbitControls.js'));
+  ({GLTFLoader}    = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/loaders/GLTFLoader.js'));
+  ({VRMLoaderPlugin, VRMHumanBoneName} = await import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@2.1.1/lib/three-vrm.module.js'));
+
+  const container = document.getElementById('vrm-panel');
+  const renderer  = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+
+  const scene  = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d0d1a);
+  scene.fog = new THREE.FogExp2(0x0d0d1a, 0.035);
+
+  const camera = new THREE.PerspectiveCamera(38, container.clientWidth/container.clientHeight, 0.1, 100);
+  camera.position.set(0, 1.1, 3.5);
+
+  const ctrl = new OrbitControls(camera, renderer.domElement);
+  ctrl.target.set(0, 0.9, 0); ctrl.enableDamping = true; ctrl.dampingFactor = 0.08;
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const key = new THREE.DirectionalLight(0xffffff, 1.2);
+  key.position.set(2,5,3); scene.add(key);
+  scene.add(new THREE.DirectionalLight(0x8899ff, 0.4).position.set(-3,2,-2) && new THREE.DirectionalLight(0x8899ff, 0.4));
+  scene.add(new THREE.GridHelper(10, 20, 0x223344, 0x1a2030));
+
+  window.addEventListener('resize', () => {
+    camera.aspect = container.clientWidth / container.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(container.clientWidth, container.clientHeight);
+  });
+
+  // Load VRM
+  const loader = new GLTFLoader();
+  loader.register(p => new VRMLoaderPlugin(p));
+  loader.load(VRM_URL, gltf => {
+    vrm = gltf.userData.vrm;
+    if (vrm) { vrm.scene.rotation.y = Math.PI; scene.add(vrm.scene); }
+  }, undefined, e => console.error('VRM load error:', e));
+
+  (function animate() {
+    requestAnimationFrame(animate);
+    ctrl.update();
+    if (vrm) vrm.update(1/60);
+    renderer.render(scene, camera);
+  })();
+}
+
+// ── Pose application ───────────────────────────────────────────────
+function applyJoints(joints) {
+  if (!vrm || !joints || joints.length < 33) {
+    if (vrm) vrm.humanoid.resetNormalizedPose();
+    return;
+  }
+  const KK = window.Kalidokit;
+  if (!KK?.Pose) { applyFallback(joints); return; }
+
+  const poseLM  = joints.map(j => ({x:j.x,y:j.y,z:j.z||0,visibility:j.v||0}));
+  const worldLM = joints.map(j => ({
+    x:j.wx??j.x, y:j.wy??j.y, z:j.wz??(j.z||0), visibility:j.v||0
+  }));
+  let rig;
+  try { rig = KK.Pose.solve(worldLM, poseLM, {runtime:'mediapipe', enableLegs:true}); }
+  catch { applyFallback(joints); return; }
+  if (!rig) return;
+
+  const H = vrm.humanoid;
+  const lerp = 0.35;
+  const rot = (name, e, d=1) => {
+    const b = H.getNormalizedBoneNode(name);
+    if (!b||!e) return;
+    b.quaternion.slerp(new THREE.Quaternion().setFromEuler(
+      new THREE.Euler((e.x||0)*d,(e.y||0)*d,(e.z||0)*d,'XYZ')), lerp);
+  };
+  const pos = (name, p, d=1) => {
+    const b = H.getNormalizedBoneNode(name);
+    if (!b||!p) return;
+    b.position.lerp(new THREE.Vector3((p.x||0)*d,(p.y||0)*d,(p.z||0)*d), 0.07);
+  };
+  rot(VRMHumanBoneName.Hips,          rig.Hips?.rotation);
+  pos(VRMHumanBoneName.Hips,          rig.Hips?.worldPosition);
+  rot(VRMHumanBoneName.Spine,         rig.Spine,  0.4);
+  rot(VRMHumanBoneName.Chest,         rig.Spine,  0.2);
+  rot(VRMHumanBoneName.LeftUpperArm,  rig.LeftUpperArm);
+  rot(VRMHumanBoneName.LeftLowerArm,  rig.LeftLowerArm);
+  rot(VRMHumanBoneName.RightUpperArm, rig.RightUpperArm);
+  rot(VRMHumanBoneName.RightLowerArm, rig.RightLowerArm);
+  rot(VRMHumanBoneName.LeftUpperLeg,  rig.LeftUpperLeg);
+  rot(VRMHumanBoneName.LeftLowerLeg,  rig.LeftLowerLeg);
+  rot(VRMHumanBoneName.RightUpperLeg, rig.RightUpperLeg);
+  rot(VRMHumanBoneName.RightLowerLeg, rig.RightLowerLeg);
+  if (rig.Head) rot(VRMHumanBoneName.Head, rig.Head);
+  if (rig.Neck) rot(VRMHumanBoneName.Neck, rig.Neck, 0.7);
+  vrm.update(0);
+}
+
+function applyFallback(joints) {
+  if (!vrm) return;
+  const H = vrm.humanoid; H.resetNormalizedPose();
+  const MAP = [
+    [VRMHumanBoneName.LeftUpperArm,  11,13,[-1,0,0]],
+    [VRMHumanBoneName.LeftLowerArm,  13,15,[-1,0,0]],
+    [VRMHumanBoneName.RightUpperArm, 12,14,[ 1,0,0]],
+    [VRMHumanBoneName.RightLowerArm, 14,16,[ 1,0,0]],
+    [VRMHumanBoneName.LeftUpperLeg,  23,25,[ 0,-1,0]],
+    [VRMHumanBoneName.LeftLowerLeg,  25,27,[ 0,-1,0]],
+    [VRMHumanBoneName.RightUpperLeg, 24,26,[ 0,-1,0]],
+    [VRMHumanBoneName.RightLowerLeg, 26,28,[ 0,-1,0]],
+  ];
+  for (const [name,fi,ti,rest] of MAP) {
+    const bone = H.getNormalizedBoneNode(name); if (!bone) continue;
+    const f=joints[fi],t=joints[ti];
+    if (!f||!t||(f.v||0)<0.3||(t.v||0)<0.3) continue;
+    const dir = new THREE.Vector3(t.x-f.x,-(t.y-f.y),0).normalize();
+    if (dir.length()<0.01) continue;
+    const q = new THREE.Quaternion();
+    try { q.setFromUnitVectors(new THREE.Vector3(...rest).normalize(),dir); } catch{continue;}
+    bone.quaternion.copy(q);
+  }
+  vrm.update(0);
+}
+
+// Draw skeleton overlay on camera canvas
+function drawSkeleton(joints, canvasEl, vidEl) {
+  const ctx = canvasEl.getContext('2d');
+  canvasEl.width  = vidEl.videoWidth  || vidEl.clientWidth;
+  canvasEl.height = vidEl.videoHeight || vidEl.clientHeight;
+  ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+  if (!joints) return;
+
+  const CONNECTIONS = [
+    [11,13],[13,15],[12,14],[14,16],   // arms
+    [11,12],[23,24],[11,23],[12,24],   // torso
+    [23,25],[25,27],[24,26],[26,28],   // legs
+    [0,11],[0,12],                      // neck
+  ];
+  ctx.strokeStyle = '#e94560'; ctx.lineWidth = 2.5;
+  for (const [a,b] of CONNECTIONS) {
+    const ja=joints[a],jb=joints[b];
+    if (!ja||!jb||(ja.v||0)<0.3||(jb.v||0)<0.3) continue;
+    ctx.beginPath();
+    ctx.moveTo(ja.x * canvasEl.width, ja.y * canvasEl.height);
+    ctx.lineTo(jb.x * canvasEl.width, jb.y * canvasEl.height);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#7c83fd';
+  for (const j of joints) {
+    if ((j.v||0) < 0.3) continue;
+    ctx.beginPath();
+    ctx.arc(j.x * canvasEl.width, j.y * canvasEl.height, 4, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+// ── SocketIO ───────────────────────────────────────────────────────
+const socket = io();
+let _liveActive = false;
+let _liveTimer  = null;
+let _poseFpsCount = 0, _poseFpsTs = Date.now();
+
+socket.on('connect', () => {
+  document.getElementById('cam-status').textContent = 'Connected';
+});
+socket.on('server_ready', data => {
+  if (!data.ai) {
+    document.getElementById('mode-label').textContent = 'AI unavailable';
+  }
+});
+
+// Stream upload events
+socket.on('stream_status', d => {
+  document.getElementById('prog-msg').textContent = d.msg;
+  document.getElementById('prog-fill').style.width = d.pct + '%';
+  document.getElementById('mode-label').textContent = d.msg;
+});
+socket.on('stream_frame', d => {
+  applyJoints(d.joints);
+  drawSkeleton(d.joints, document.getElementById('camera-canvas'),
+               document.getElementById('camera-video'));
+  document.getElementById('joint-count').textContent = d.joints ? '33 / 33' : '0 / 33';
+  document.getElementById('mode-label').textContent = `Frame ${d.frame_idx}`;
+  document.getElementById('prog-fill').style.width = d.pct + '%';
+});
+socket.on('stream_done', d => {
+  document.getElementById('prog-msg').textContent =
+    `✅ Done! ${d.frames_with_pose}/${d.total_frames} frames with pose`;
+  document.getElementById('prog-fill').style.width = '100%';
+  document.getElementById('mode-label').textContent = 'Complete';
+  document.getElementById('btn-stream-go').disabled = false;
+  // Navigate to viewer
+  setTimeout(() => { window.location.href = '/viewer/' + d.video_id; }, 1800);
+});
+socket.on('stream_error', d => {
+  document.getElementById('prog-msg').textContent = '❌ ' + d.msg;
+  document.getElementById('btn-stream-go').disabled = false;
+});
+socket.on('live_pose', d => {
+  const t0 = performance.now();
+  applyJoints(d.joints);
+  drawSkeleton(d.joints,
+    document.getElementById('camera-canvas'),
+    document.getElementById('camera-video'));
+  document.getElementById('latency').textContent = Math.round(performance.now()-t0) + ' ms';
+  document.getElementById('joint-count').textContent = d.joints ? '33 / 33' : '0 / 33';
+
+  // Pose FPS counter
+  _poseFpsCount++;
+  const now = Date.now();
+  if (now - _poseFpsTs >= 1000) {
+    document.getElementById('pose-fps').textContent = _poseFpsCount + ' fps';
+    _poseFpsCount = 0; _poseFpsTs = now;
+  }
+});
+
+// ── Camera capture loop ────────────────────────────────────────────
+let _stream = null;
+const video  = document.getElementById('camera-video');
+const canvas = document.getElementById('camera-canvas');
+
+window.startCamera = async () => {
+  try {
+    _stream = await navigator.mediaDevices.getUserMedia({
+      video: {width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15}}
+    });
+    video.srcObject = _stream;
+    document.getElementById('cam-status').textContent = 'Active';
+    document.getElementById('btn-start-cam').style.display = 'none';
+    document.getElementById('btn-stop-cam').style.display  = 'inline-block';
+    document.getElementById('mode-label').textContent = 'Live Camera';
+    _liveActive = true;
+    _sendLoop();
+  } catch(e) {
+    document.getElementById('cam-status').textContent = 'Error: ' + e.message;
+  }
+};
+
+window.stopCamera = () => {
+  _liveActive = false;
+  clearTimeout(_liveTimer);
+  if (_stream) { _stream.getTracks().forEach(t=>t.stop()); _stream = null; }
+  video.srcObject = null;
+  document.getElementById('cam-status').textContent = 'Off';
+  document.getElementById('btn-start-cam').style.display = 'inline-block';
+  document.getElementById('btn-stop-cam').style.display  = 'none';
+  document.getElementById('mode-label').textContent = 'Idle';
+  document.getElementById('fps-badge').textContent = '';
+  if (vrm) vrm.humanoid.resetNormalizedPose();
+};
+
+// Capture + emit one JPEG per frame interval
+// This is the "RTP-equivalent" step — in full WebRTC this frame would
+// be encoded into an RTP packet and sent over the PeerConnection video track.
+const offscreen = document.createElement('canvas');
+function _sendLoop() {
+  if (!_liveActive) return;
+  const interval = 1000 / 15;   // 15 fps to server
+  const ts = performance.now();
+
+  if (video.readyState >= 2) {
+    offscreen.width  = 320;
+    offscreen.height = 240;
+    const ctx2 = offscreen.getContext('2d');
+    ctx2.drawImage(video, 0, 0, 320, 240);
+    const jpeg = offscreen.toDataURL('image/jpeg', 0.7).split(',')[1];
+    socket.emit('live_frame', {jpeg});
+  }
+
+  const elapsed = performance.now() - ts;
+  _liveTimer = setTimeout(_sendLoop, Math.max(0, interval - elapsed));
+}
+
+// ── Stream upload ──────────────────────────────────────────────────
+let _streamFile = null;
+
+window.onStreamFile = (input) => {
+  _streamFile = input.files[0];
+  document.getElementById('stream-filename').textContent = _streamFile.name;
+  document.getElementById('btn-stream-go').disabled = false;
+};
+
+window.startStreamUpload = async () => {
+  if (!_streamFile) return;
+  document.getElementById('btn-stream-go').disabled = true;
+  document.getElementById('upload-progress').style.display = 'flex';
+  document.getElementById('prog-fill').style.width = '0%';
+  document.getElementById('prog-msg').textContent = 'Sending to server…';
+
+  socket.emit('stream_upload_start', {filename: _streamFile.name});
+
+  // Send file in 64KB chunks
+  const CHUNK = 65536;
+  const arr   = await _streamFile.arrayBuffer();
+  let offset  = 0;
+  while (offset < arr.byteLength) {
+    const slice = arr.slice(offset, offset + CHUNK);
+    const b64   = btoa(String.fromCharCode(...new Uint8Array(slice)));
+    socket.emit('stream_upload_chunk', {chunk: b64});
+    offset += CHUNK;
+    const pct = Math.min(9, Math.round(offset / arr.byteLength * 9));
+    document.getElementById('prog-fill').style.width = pct + '%';
+    await new Promise(r => setTimeout(r, 0)); // yield to event loop
+  }
+  socket.emit('stream_upload_done', {});
+  document.getElementById('prog-msg').textContent = 'Processing on server…';
+};
+
+// ── Mode switch ────────────────────────────────────────────────────
+window.setMode = (mode) => {
+  document.getElementById('tab-live').classList.toggle('active', mode==='live');
+  document.getElementById('tab-stream').classList.toggle('active', mode==='stream');
+  document.getElementById('ctrl-live').style.display   = mode==='live'   ? 'flex' : 'none';
+  document.getElementById('ctrl-stream').style.display = mode==='stream' ? 'block': 'none';
+};
+
+// ── Boot ───────────────────────────────────────────────────────────
+await initThree();
+</script>
+</body>
+</html>
