@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PoseSync 3D — Live Mode</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0d0d1a;color:#fff;font-family:'Segoe UI',sans-serif;overflow:hidden}
+
+.nav{position:fixed;top:0;left:0;right:0;z-index:20;padding:10px 20px;
+  background:linear-gradient(to bottom,rgba(0,0,0,.85),transparent);
+  display:flex;align-items:center;gap:12px}
+.nav-brand{font-size:17px;font-weight:800;
+  background:linear-gradient(90deg,#e94560,#ff6b9d);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav a{padding:6px 13px;border-radius:6px;text-decoration:none;color:#aaa;
+  font-size:13px;border:1px solid rgba(255,255,255,.14);transition:.15s}
+.nav a:hover{background:rgba(255,255,255,.1);color:#fff}
+.nav a.active{background:#e94560;color:#fff;border-color:#e94560}
+
+/* Split */
+#layout{display:grid;grid-template-columns:1fr 1fr;height:100vh}
+#camera-panel{position:relative;border-right:1px solid #1a1a2e}
+#vrm-panel{position:relative}
+
+#camera-video{width:100%;height:100%;object-fit:cover;opacity:.82}
+#skeleton-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
+/* Info overlay */
+.info-overlay{position:absolute;top:56px;left:12px;z-index:10;
+  background:rgba(0,0,0,.65);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:12px 16px;min-width:210px}
+.irow{font-size:12px;color:#888;margin-bottom:3px}
+.irow span{color:#fff;font-weight:600}
+.irow.ok span{color:#2ecc71}
+.irow.warn span{color:#f39c12}
+.irow.err span{color:#e74c3c}
+
+/* Transport badge */
+.transport-badge{position:absolute;top:56px;right:12px;z-index:10;
+  background:rgba(0,0,0,.65);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.08);border-radius:10px;
+  padding:10px 14px;font-size:11px;color:#555;line-height:1.8;max-width:220px}
+.transport-badge strong{display:block;color:#7c83fd;margin-bottom:3px;font-size:12px}
+.transport-badge .active-line{color:#2ecc71;font-weight:600}
+
+/* Bottom controls */
+.controls{position:absolute;bottom:0;left:0;right:0;z-index:10;
+  background:linear-gradient(to top,rgba(0,0,0,.9),transparent);
+  padding:16px 20px 14px;display:flex;flex-direction:column;gap:8px}
+.mode-tabs{display:flex;gap:6px}
+.tab{padding:6px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;
+  border:1px solid #2a2a4a;color:#888;background:#13131f;transition:.15s}
+.tab.active{background:#e94560;color:#fff;border-color:#e94560}
+.btn-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{padding:8px 20px;border:none;border-radius:7px;cursor:pointer;
+  font-size:13px;font-weight:700;transition:.15s}
+.btn-go{background:#2ecc71;color:#000}.btn-go:hover{background:#27ae60}
+.btn-go:disabled{opacity:.4;cursor:not-allowed}
+.btn-stop{background:#e94560;color:#fff}.btn-stop:hover{background:#c0392b}
+.btn-neutral{background:rgba(255,255,255,.1);color:#fff;
+  border:1px solid rgba(255,255,255,.18)}.btn-neutral:hover{background:rgba(255,255,255,.18)}
+
+/* Stream progress */
+#stream-progress{display:none;flex-direction:column;gap:5px}
+.prog-wrap{background:rgba(255,255,255,.1);border-radius:20px;height:5px;overflow:hidden}
+#prog-fill{height:5px;background:linear-gradient(90deg,#e94560,#ff6b9d);
+  border-radius:20px;width:0%;transition:width .3s}
+#prog-msg{font-size:12px;color:#aaa}
+
+/* AI unavailable */
+#ai-warn{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.85);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  display:none}
+#ai-warn h2{color:#e94560;font-size:22px}
+#ai-warn p{color:#aaa;font-size:14px;max-width:400px;text-align:center;line-height:1.7}
+</style>
+</head>
+<body>
+
+<div id="ai-warn">
+  <h2>⚠️ AI Not Available</h2>
+  <p>The server could not load YOLO or MediaPipe.<br>
+     Make sure <code>pose_landmarker_lite.task</code> exists and packages are installed.</p>
+  <a href="/" style="color:#7c83fd;font-size:13px">← Dashboard</a>
+</div>
+
+<nav class="nav">
+  <span class="nav-brand">🤖 PoseSync 3D</span>
+  <a href="/">Dashboard</a>
+  <a href="/videos">Library</a>
+  <a href="/upload_page">Upload</a>
+  <a href="/live" class="active">Live Mode</a>
+</nav>
+
+<div id="layout">
+  <!-- Left: camera -->
+  <div id="camera-panel">
+    <video id="camera-video" autoplay muted playsinline></video>
+    <canvas id="skeleton-canvas"></canvas>
+
+    <!-- Status -->
+    <div class="info-overlay">
+      <div class="irow">Mode: <span id="mode-label">Idle</span></div>
+      <div class="irow">Camera: <span id="cam-status">Off</span></div>
+      <div class="irow ok">Pose FPS: <span id="pose-fps">—</span></div>
+      <div class="irow">Latency: <span id="latency">—</span></div>
+      <div class="irow">Joints: <span id="joint-count">—</span></div>
+      <div class="irow">ICE: <span id="ice-state">—</span></div>
+      <div class="irow">RTC: <span id="rtc-state">—</span></div>
+    </div>
+
+    <!-- Transport architecture note -->
+    <div class="transport-badge">
+      <strong>Transport Layer</strong>
+      Signaling: WebSocket (SocketIO)<br>
+      Media IN: <span id="transport-media" class="active-line">RTCPeerConnection (RTP)</span><br>
+      Pose OUT: <span id="transport-pose" class="active-line">RTCDataChannel (SCTP)</span><br>
+      Fallback: WebSocket JPEG
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <div class="mode-tabs">
+        <div class="tab active" id="tab-live"   onclick="setMode('live')">📷 Live WebRTC</div>
+        <div class="tab"        id="tab-stream" onclick="setMode('stream')">📤 Stream Upload</div>
+      </div>
+
+      <!-- Live mode -->
+      <div id="ctrl-live" class="btn-row">
+        <button class="btn btn-go"   id="btn-start" onclick="startWebRTC()">Start Camera</button>
+        <button class="btn btn-stop" id="btn-stop"  onclick="stopWebRTC()" style="display:none">Stop</button>
+        <button class="btn btn-neutral" id="btn-fallback" onclick="startFallback()"
+                style="display:none;font-size:11px">Use WS Fallback</button>
+      </div>
+
+      <!-- Stream upload mode -->
+      <div id="ctrl-stream" style="display:none">
+        <div class="btn-row" style="margin-bottom:7px">
+          <input type="file" id="stream-file" accept="video/*"
+                 onchange="onStreamFile(this)" style="display:none">
+          <button class="btn btn-neutral"
+                  onclick="document.getElementById('stream-file').click()">Choose Video</button>
+          <button class="btn btn-go" id="btn-stream-go"
+                  onclick="startStreamUpload()" disabled>Stream &amp; Animate</button>
+          <span id="stream-filename" style="font-size:12px;color:#666;margin-left:4px"></span>
+        </div>
+        <div id="stream-progress">
+          <div class="prog-wrap"><div id="prog-fill"></div></div>
+          <div id="prog-msg">Uploading…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: VRM viewer -->
+  <div id="vrm-panel"></div>
+</div>
+
+<!-- SocketIO (signaling transport) -->
+<script src="https://cdn.jsdelivr.net/npm/socket.io@4.7.5/client-dist/socket.io.min.js"></script>
+<!-- KalidoKit — plain script so window.Kalidokit is set before ES module -->
+<script src="https://cdn.jsdelivr.net/npm/kalidokit@1.1.7/dist/kalidokit.umd.js"></script>
+
+<script type="module">
+const VRM_URL    = '{{ vrm_url }}';
+const AI_AVAIL   = {{ 'true' if ai_available else 'false' }};
+
+if (!AI_AVAIL) document.getElementById('ai-warn').style.display = 'flex';
+
+// ── Three.js / VRM setup ───────────────────────────────────────────
+let THREE, OrbitControls, GLTFLoader, VRMLoaderPlugin, VRMHumanBoneName, vrm;
+
+async function initThree() {
+  THREE          = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js');
+  ({OrbitControls} = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/controls/OrbitControls.js'));
+  ({GLTFLoader}    = await import('https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/loaders/GLTFLoader.js'));
+  ({VRMLoaderPlugin, VRMHumanBoneName} = await import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@2.1.1/lib/three-vrm.module.js'));
+
+  const container = document.getElementById('vrm-panel');
+  const renderer  = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+
+  const scene  = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d0d1a);
+  scene.fog = new THREE.FogExp2(0x0d0d1a, 0.035);
+
+  const camera = new THREE.PerspectiveCamera(38, container.clientWidth/container.clientHeight, 0.1, 100);
+  camera.position.set(0, 1.1, 3.5);
+
+  const orb = new OrbitControls(camera, renderer.domElement);
+  orb.target.set(0,0.9,0); orb.enableDamping = true; orb.dampingFactor = 0.08;
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const key = new THREE.DirectionalLight(0xffffff, 1.2);
+  key.position.set(2,5,3); scene.add(key);
+  const fill = new THREE.DirectionalLight(0x8899ff, 0.4);
+  fill.position.set(-3,2,-2); scene.add(fill);
+  scene.add(new THREE.GridHelper(10,20,0x223344,0x1a2030));
+
+  window.addEventListener('resize', () => {
+    camera.aspect = container.clientWidth/container.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(container.clientWidth, container.clientHeight);
+  });
+
+  const loader = new GLTFLoader();
+  loader.register(p => new VRMLoaderPlugin(p));
+  loader.load(VRM_URL,
+    gltf => { vrm = gltf.userData.vrm; if(vrm){ vrm.scene.rotation.y=Math.PI; scene.add(vrm.scene); }},
+    undefined,
+    e => console.error('VRM:', e)
+  );
+
+  (function loop(){ requestAnimationFrame(loop); orb.update(); if(vrm) vrm.update(1/60); renderer.render(scene,camera); })();
+}
+
+// ── Pose application ───────────────────────────────────────────────
+function applyJoints(joints) {
+  if (!vrm || !joints || joints.length < 33) {
+    if (vrm) vrm.humanoid.resetNormalizedPose();
+    return;
+  }
+  const KK = window.Kalidokit;
+  if (!KK?.Pose) { applyFallback(joints); return; }
+
+  const poseLM  = joints.map(j=>({x:j.x,y:j.y,z:j.z||0,visibility:j.v||0}));
+  const worldLM = joints.map(j=>({x:j.wx??j.x,y:j.wy??j.y,z:j.wz??(j.z||0),visibility:j.v||0}));
+  let rig;
+  try { rig = KK.Pose.solve(worldLM, poseLM, {runtime:'mediapipe', enableLegs:true}); }
+  catch { applyFallback(joints); return; }
+  if (!rig) return;
+
+  const H = vrm.humanoid;
+  const L = 0.35;
+  const rot = (name, e, d=1) => {
+    const b = H.getNormalizedBoneNode(name);
+    if (!b||!e) return;
+    b.quaternion.slerp(new THREE.Quaternion().setFromEuler(
+      new THREE.Euler((e.x||0)*d,(e.y||0)*d,(e.z||0)*d,'XYZ')), L);
+  };
+  const pos = (name, p) => {
+    const b = H.getNormalizedBoneNode(name);
+    if (!b||!p) return;
+    b.position.lerp(new THREE.Vector3(p.x||0, p.y||0, p.z||0), 0.07);
+  };
+  rot(VRMHumanBoneName.Hips, rig.Hips?.rotation);
+  pos(VRMHumanBoneName.Hips, rig.Hips?.worldPosition);
+  rot(VRMHumanBoneName.Spine,         rig.Spine, 0.4);
+  rot(VRMHumanBoneName.Chest,         rig.Spine, 0.2);
+  rot(VRMHumanBoneName.LeftUpperArm,  rig.LeftUpperArm);
+  rot(VRMHumanBoneName.LeftLowerArm,  rig.LeftLowerArm);
+  rot(VRMHumanBoneName.RightUpperArm, rig.RightUpperArm);
+  rot(VRMHumanBoneName.RightLowerArm, rig.RightLowerArm);
+  rot(VRMHumanBoneName.LeftUpperLeg,  rig.LeftUpperLeg);
+  rot(VRMHumanBoneName.LeftLowerLeg,  rig.LeftLowerLeg);
+  rot(VRMHumanBoneName.RightUpperLeg, rig.RightUpperLeg);
+  rot(VRMHumanBoneName.RightLowerLeg, rig.RightLowerLeg);
+  if (rig.Head) rot(VRMHumanBoneName.Head, rig.Head);
+  if (rig.Neck) rot(VRMHumanBoneName.Neck, rig.Neck, 0.7);
+  vrm.update(0);
+}
+
+function applyFallback(joints) {
+  if (!vrm) return;
+  const H = vrm.humanoid; H.resetNormalizedPose();
+  const MAP = [
+    [VRMHumanBoneName.LeftUpperArm,  11,13,[-1,0,0]],
+    [VRMHumanBoneName.LeftLowerArm,  13,15,[-1,0,0]],
+    [VRMHumanBoneName.RightUpperArm, 12,14,[ 1,0,0]],
+    [VRMHumanBoneName.RightLowerArm, 14,16,[ 1,0,0]],
+    [VRMHumanBoneName.LeftUpperLeg,  23,25,[ 0,-1,0]],
+    [VRMHumanBoneName.LeftLowerLeg,  25,27,[ 0,-1,0]],
+    [VRMHumanBoneName.RightUpperLeg, 24,26,[ 0,-1,0]],
+    [VRMHumanBoneName.RightLowerLeg, 26,28,[ 0,-1,0]],
+  ];
+  for (const [name,fi,ti,rest] of MAP) {
+    const bone = H.getNormalizedBoneNode(name); if (!bone) continue;
+    const f=joints[fi], t=joints[ti];
+    if (!f||!t||(f.v||0)<0.3||(t.v||0)<0.3) continue;
+    const dir = new THREE.Vector3(t.x-f.x,-(t.y-f.y),0).normalize();
+    if (dir.length()<0.01) continue;
+    const q = new THREE.Quaternion();
+    try { q.setFromUnitVectors(new THREE.Vector3(...rest).normalize(), dir); } catch{continue;}
+    bone.quaternion.copy(q);
+  }
+  vrm.update(0);
+}
+
+// Skeleton overlay
+function drawSkeleton(joints) {
+  const canv = document.getElementById('skeleton-canvas');
+  const vid  = document.getElementById('camera-video');
+  canv.width  = vid.videoWidth  || vid.clientWidth;
+  canv.height = vid.videoHeight || vid.clientHeight;
+  const ctx = canv.getContext('2d');
+  ctx.clearRect(0, 0, canv.width, canv.height);
+  if (!joints) return;
+  const PAIRS = [[11,13],[13,15],[12,14],[14,16],[11,12],[23,24],
+                 [11,23],[12,24],[23,25],[25,27],[24,26],[26,28],[0,11],[0,12]];
+  ctx.strokeStyle='#e94560'; ctx.lineWidth=2.5;
+  for (const [a,b] of PAIRS) {
+    const ja=joints[a], jb=joints[b];
+    if (!ja||!jb||(ja.v||0)<0.3||(jb.v||0)<0.3) continue;
+    ctx.beginPath();
+    ctx.moveTo(ja.x*canv.width, ja.y*canv.height);
+    ctx.lineTo(jb.x*canv.width, jb.y*canv.height);
+    ctx.stroke();
+  }
+  ctx.fillStyle='#7c83fd';
+  for (const j of joints) {
+    if ((j.v||0)<0.3) continue;
+    ctx.beginPath(); ctx.arc(j.x*canv.width, j.y*canv.height, 4, 0, Math.PI*2); ctx.fill();
+  }
+}
+
+// ── SocketIO (signaling + fallback transport) ──────────────────────
+const socket = io();
+let iceServers = [{urls:'stun:stun.l.google.com:19302'}];
+
+socket.on('server_ready', d => {
+  if (d.ice_servers) iceServers = d.ice_servers;
+  if (!d.ai) {
+    document.getElementById('mode-label').textContent = 'AI unavailable';
+    document.getElementById('transport-media').textContent = 'WebSocket (no AI)';
+  }
+});
+
+// Pose coming back over SocketIO (from DataChannel mirror OR WS fallback)
+let _poseFpsCount = 0, _poseFpsTs = Date.now();
+socket.on('live_pose', d => {
+  const t0 = performance.now();
+  applyJoints(d.joints);
+  drawSkeleton(d.joints);
+  document.getElementById('latency').textContent    = Math.round(performance.now()-t0) + ' ms';
+  document.getElementById('joint-count').textContent = d.joints ? '33 / 33' : '0 / 33';
+  _poseFpsCount++;
+  if (Date.now()-_poseFpsTs >= 1000) {
+    document.getElementById('pose-fps').textContent = _poseFpsCount + ' fps';
+    _poseFpsCount=0; _poseFpsTs=Date.now();
+  }
+});
+
+// RTC connection state from server
+socket.on('rtc_state', d => {
+  document.getElementById('rtc-state').textContent = d.state;
+  if (d.state === 'track_received') {
+    document.getElementById('mode-label').textContent = 'WebRTC active ✅';
+    document.getElementById('transport-media').textContent = '✅ RTP (H.264/VP8)';
+    document.getElementById('transport-pose').textContent  = '✅ RTCDataChannel';
+  }
+  if (d.state === 'failed') {
+    document.getElementById('rtc-state').style.color = '#e74c3c';
+    document.getElementById('btn-fallback').style.display = 'inline-block';
+  }
+});
+
+// ── WebRTC ─────────────────────────────────────────────────────────
+let pc = null;          // RTCPeerConnection
+let localStream = null;
+
+window.startWebRTC = async () => {
+  try {
+    // 1. Get camera stream (getUserMedia)
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: {width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15}},
+      audio: false
+    });
+    document.getElementById('camera-video').srcObject = localStream;
+    document.getElementById('cam-status').textContent   = 'Active';
+    document.getElementById('btn-start').style.display  = 'none';
+    document.getElementById('btn-stop').style.display   = 'inline-block';
+    document.getElementById('mode-label').textContent   = 'Connecting…';
+
+    // 2. Create RTCPeerConnection with ICE servers
+    pc = new RTCPeerConnection({iceServers});
+
+    // 3. Add video track to the peer connection
+    //    → this becomes the RTP video stream the server receives
+    for (const track of localStream.getTracks()) {
+      pc.addTrack(track, localStream);
+    }
+
+    // 4. Create DataChannel (SCTP/DTLS) — server sends pose JSON back here
+    const dc = pc.createDataChannel('pose', {ordered: false, maxRetransmits: 0});
+    dc.onopen    = () => {
+      document.getElementById('transport-pose').textContent = '✅ DataChannel open';
+    };
+    dc.onmessage = e => {
+      try {
+        const {joints} = JSON.parse(e.data);
+        applyJoints(joints);
+        drawSkeleton(joints);
+      } catch {}
+    };
+    dc.onerror   = () => { document.getElementById('transport-pose').textContent = 'DataChannel error'; };
+
+    // 5. ICE candidate trickle → forward to server via SocketIO
+    pc.onicecandidate = e => {
+      if (e.candidate) {
+        socket.emit('rtc_ice', {
+          candidate:     e.candidate.candidate,
+          sdpMid:        e.candidate.sdpMid,
+          sdpMLineIndex: e.candidate.sdpMLineIndex,
+        });
+      }
+    };
+    pc.oniceconnectionstatechange = () => {
+      document.getElementById('ice-state').textContent = pc.iceConnectionState;
+    };
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      document.getElementById('rtc-state').textContent = s;
+      if (s === 'connected') {
+        document.getElementById('mode-label').textContent   = 'WebRTC connected ✅';
+        document.getElementById('transport-media').textContent = '✅ RTP video stream';
+      }
+      if (s === 'failed' || s === 'disconnected') {
+        document.getElementById('btn-fallback').style.display = 'inline-block';
+      }
+    };
+
+    // 6. Create SDP offer and send to server via SocketIO (signaling)
+    const offer = await pc.createOffer({offerToReceiveVideo: false});
+    await pc.setLocalDescription(offer);
+    socket.emit('rtc_offer', {sdp: offer.sdp, type: offer.type});
+
+    // 7. Receive SDP answer from server
+    socket.once('rtc_answer', async data => {
+      const answer = new RTCSessionDescription({sdp: data.sdp, type: data.type});
+      await pc.setRemoteDescription(answer);
+      document.getElementById('mode-label').textContent = 'ICE negotiating…';
+    });
+
+    document.getElementById('transport-media').textContent = 'SDP offer sent…';
+
+  } catch (err) {
+    document.getElementById('cam-status').textContent = 'Error: ' + err.message;
+    document.getElementById('btn-fallback').style.display = 'inline-block';
+    console.error('WebRTC start error:', err);
+  }
+};
+
+window.stopWebRTC = () => {
+  if (pc) { pc.close(); pc = null; }
+  if (localStream) { localStream.getTracks().forEach(t=>t.stop()); localStream=null; }
+  document.getElementById('camera-video').srcObject = null;
+  document.getElementById('btn-start').style.display  = 'inline-block';
+  document.getElementById('btn-stop').style.display   = 'none';
+  document.getElementById('btn-fallback').style.display = 'none';
+  document.getElementById('cam-status').textContent   = 'Off';
+  document.getElementById('mode-label').textContent   = 'Idle';
+  document.getElementById('ice-state').textContent    = '—';
+  document.getElementById('rtc-state').textContent    = '—';
+  document.getElementById('transport-media').textContent = 'RTCPeerConnection (RTP)';
+  document.getElementById('transport-pose').textContent  = 'RTCDataChannel (SCTP)';
+  if (vrm) vrm.humanoid.resetNormalizedPose();
+};
+
+// ── WebSocket fallback (JPEG → pose) ──────────────────────────────
+// Used when WebRTC fails (NAT traversal, browser policy, etc.)
+let _fbActive = false, _fbTimer = null;
+const _offscreen = document.createElement('canvas');
+
+window.startFallback = async () => {
+  if (!localStream) {
+    localStream = await navigator.mediaDevices.getUserMedia(
+      {video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}},audio:false});
+    document.getElementById('camera-video').srcObject = localStream;
+  }
+  _fbActive = true;
+  document.getElementById('mode-label').textContent = 'WS Fallback active';
+  document.getElementById('transport-media').textContent = '⚠️ WebSocket JPEG';
+  document.getElementById('transport-pose').textContent  = '⚠️ WebSocket JSON';
+  document.getElementById('btn-fallback').style.display  = 'none';
+  _fbLoop();
+};
+
+function _fbLoop() {
+  if (!_fbActive) return;
+  const vid = document.getElementById('camera-video');
+  if (vid.readyState >= 2) {
+    _offscreen.width=320; _offscreen.height=240;
+    _offscreen.getContext('2d').drawImage(vid,0,0,320,240);
+    socket.emit('live_frame', {jpeg: _offscreen.toDataURL('image/jpeg',0.65).split(',')[1]});
+  }
+  _fbTimer = setTimeout(_fbLoop, 67);   // ~15 fps
+}
+
+// ── Stream Upload ──────────────────────────────────────────────────
+let _streamFile = null;
+
+socket.on('stream_status', d => {
+  document.getElementById('prog-msg').textContent      = d.msg;
+  document.getElementById('prog-fill').style.width     = d.pct + '%';
+  document.getElementById('mode-label').textContent    = d.msg;
+});
+socket.on('stream_frame', d => {
+  applyJoints(d.joints); drawSkeleton(d.joints);
+  document.getElementById('joint-count').textContent   = d.joints ? '33 / 33' : '0 / 33';
+  document.getElementById('prog-fill').style.width     = d.pct + '%';
+  document.getElementById('mode-label').textContent    = `Frame ${d.frame_idx}`;
+});
+socket.on('stream_done', d => {
+  document.getElementById('prog-msg').textContent  = `✅ ${d.frames_with_pose}/${d.total_frames} frames`;
+  document.getElementById('prog-fill').style.width = '100%';
+  document.getElementById('btn-stream-go').disabled = false;
+  setTimeout(() => { window.location.href = '/viewer/' + d.video_id; }, 1800);
+});
+socket.on('stream_error', d => {
+  document.getElementById('prog-msg').textContent   = '❌ ' + d.msg;
+  document.getElementById('btn-stream-go').disabled = false;
+});
+
+window.onStreamFile = input => {
+  _streamFile = input.files[0];
+  document.getElementById('stream-filename').textContent = _streamFile.name;
+  document.getElementById('btn-stream-go').disabled = false;
+};
+
+window.startStreamUpload = async () => {
+  if (!_streamFile) return;
+  document.getElementById('btn-stream-go').disabled  = true;
+  document.getElementById('stream-progress').style.display = 'flex';
+  document.getElementById('prog-fill').style.width   = '0%';
+  document.getElementById('prog-msg').textContent    = 'Sending to server…';
+  socket.emit('stream_upload_start', {filename: _streamFile.name});
+
+  const CHUNK = 65536;
+  const arr   = await _streamFile.arrayBuffer();
+  let offset  = 0;
+  while (offset < arr.byteLength) {
+    const slice = arr.slice(offset, offset+CHUNK);
+    socket.emit('stream_upload_chunk', {
+      chunk: btoa(String.fromCharCode(...new Uint8Array(slice)))
+    });
+    offset += CHUNK;
+    document.getElementById('prog-fill').style.width =
+      Math.min(9, Math.round(offset/arr.byteLength*9)) + '%';
+    await new Promise(r => setTimeout(r, 0));
+  }
+  socket.emit('stream_upload_done', {});
+  document.getElementById('prog-msg').textContent = 'Processing on server…';
+};
+
+// ── Mode switch ────────────────────────────────────────────────────
+window.setMode = mode => {
+  document.getElementById('tab-live').classList.toggle('active',   mode==='live');
+  document.getElementById('tab-stream').classList.toggle('active', mode==='stream');
+  document.getElementById('ctrl-live').style.display   = mode==='live'   ? 'flex'  : 'none';
+  document.getElementById('ctrl-stream').style.display = mode==='stream' ? 'block' : 'none';
+};
+
+// ── Boot ───────────────────────────────────────────────────────────
+await initThree();
+</script>
+</body>
+</html>
