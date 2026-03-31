@@ -5,6 +5,7 @@ https://youtu.be/wk2ksWPS3MY
 
 PoseSync 3D is an AI-powered dance video rendering platform. It extracts human pose keypoints from uploaded dance videos using **YOLOv8 + MediaPipe**, stores the motion data in a **SQLite3** database, and replays the movements on a 3D VRM avatar rendered in the browser with **Three.js**.
 
+3D Model: MW Miku by misfitworks (https://booth.pm/zh-cn/items/6290737)
 ---
 
 ## Features
