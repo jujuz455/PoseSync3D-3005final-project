@@ -1,5 +1,5 @@
 #  PoseSync 3D
-(WIP)
+(for 3005demo only )
 https://youtu.be/wk2ksWPS3MY
 > COMP 3005 Final Project · SQLite3 · Flask · AI Motion Capture · VRM Avatar Animation
 
