@@ -92,6 +92,20 @@
     <span class="title">{{ video_title }}</span>
     <a href="/">← Dashboard</a>
     <a href="/videos">Video Library</a>
+    {% if avatars %}
+    <select id="avatar-picker"
+            style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);
+                   color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;cursor:pointer"
+            onchange="if(this.value) window.location.href='/viewer/{{ video_id }}?avatar_id='+this.value">
+      <option value="">Switch Avatar…</option>
+      {% for av in avatars %}
+      <option value="{{ av.avatar_id }}"
+        {% if av.avatar_id == current_avatar_id %}selected{% endif %}>
+        {{ av.avatar_name }}
+      </option>
+      {% endfor %}
+    </select>
+    {% endif %}
     <a href="/live" style="background:#2ecc71;color:#000;border-color:#2ecc71;font-weight:700">📷 Live Mode</a>
     <a href="/export_bvh/{{ video_id }}"
        style="background:#7c83fd;color:#fff;border-color:#7c83fd;font-weight:700"

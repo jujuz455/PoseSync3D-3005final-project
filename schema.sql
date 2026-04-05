@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS ai_avatars (
     avatar_name  TEXT NOT NULL,
     rigging_type TEXT NOT NULL,
     model_file   TEXT DEFAULT 'default.fbx',
+    vrm_file     TEXT DEFAULT NULL,  -- path relative to static/, e.g. uploads/avatars/miku.vrm
     created_at   DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

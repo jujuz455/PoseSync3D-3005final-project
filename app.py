@@ -90,10 +90,12 @@ app.config['SECRET_KEY'] = 'posesync-dev-secret'
 socketio = SocketIO(app, async_mode='threading', cors_allowed_origins='*',
                     logger=False, engineio_logger=False)
 
-UPLOAD_FOLDER   = 'static/uploads'
-DB_FILE         = 'posesync.db'
-VRM_STATIC_PATH = 'uploads/miku.vrm'
+UPLOAD_FOLDER      = 'static/uploads'
+VRM_AVATAR_FOLDER  = 'static/uploads/avatars'
+DB_FILE            = 'posesync.db'
+VRM_STATIC_PATH    = 'uploads/miku.vrm'   # legacy fallback
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(VRM_AVATAR_FOLDER, exist_ok=True)
 
 # ICE servers — Google public STUN + optional TURN
 # For LAN-only usage STUN alone is sufficient.
@@ -122,9 +124,13 @@ def init_db():
 
 def upgrade_db():
     conn = get_db()
-    for col in ['pose_data_json TEXT']:
+    migrations = [
+        ('dance_videos', 'pose_data_json TEXT'),
+        ('ai_avatars',   'vrm_file TEXT'),
+    ]
+    for table, col_def in migrations:
         try:
-            conn.execute(f'ALTER TABLE dance_videos ADD COLUMN {col}')
+            conn.execute(f'ALTER TABLE {table} ADD COLUMN {col_def}')
             conn.commit()
         except sqlite3.OperationalError:
             pass
@@ -603,13 +609,46 @@ def vrm_viewer(video_id):
     row  = conn.execute(
         'SELECT title, fps, pose_data_json FROM dance_videos WHERE video_id=?', (video_id,)
     ).fetchone()
+    if not row:
+        conn.close(); return 'Video not found', 404
+
+    # Determine VRM: ?avatar_id= param → render_tasks lookup → legacy fallback
+    avatar_id = request.args.get('avatar_id', type=int)
+    vrm_path  = None
+
+    if avatar_id:
+        av = conn.execute(
+            'SELECT vrm_file FROM ai_avatars WHERE avatar_id=?', (avatar_id,)
+        ).fetchone()
+        if av and av['vrm_file']:
+            vrm_path = av['vrm_file']
+
+    if not vrm_path:
+        rt = conn.execute('''
+            SELECT a.avatar_id, a.vrm_file FROM render_tasks rt
+            JOIN ai_avatars a ON rt.avatar_id = a.avatar_id
+            WHERE rt.video_id = ? AND a.vrm_file IS NOT NULL
+            ORDER BY rt.task_id DESC LIMIT 1
+        ''', (video_id,)).fetchone()
+        if rt:
+            vrm_path  = rt['vrm_file']
+            avatar_id = rt['avatar_id']
+
+    if not vrm_path:
+        vrm_path = VRM_STATIC_PATH   # legacy miku.vrm fallback
+
+    # All avatars that have a VRM file (for the in-page picker)
+    avatars   = conn.execute(
+        'SELECT avatar_id, avatar_name FROM ai_avatars WHERE vrm_file IS NOT NULL ORDER BY avatar_name'
+    ).fetchall()
     conn.close()
-    if not row: return 'Video not found', 404
-    vrm_url   = url_for('static', filename=VRM_STATIC_PATH)
+
+    vrm_url   = url_for('static', filename=vrm_path)
     pose_json = row['pose_data_json'] or json.dumps({'fps':15,'width':1280,'height':720,'frames':[]})
     return render_template('vrm_viewer.html',
                            video_id=video_id, video_title=row['title'],
-                           vrm_url=vrm_url, pose_data_json=pose_json)
+                           vrm_url=vrm_url, pose_data_json=pose_json,
+                           avatars=avatars, current_avatar_id=avatar_id)
 
 @app.route('/export_bvh/<int:video_id>')
 def export_bvh(video_id):
@@ -628,11 +667,76 @@ def export_bvh(video_id):
     except Exception as e:
         return f'BVH export failed: {e}', 500
 
+@app.route('/avatars')
+def avatars_page():
+    conn    = get_db()
+    avatars = conn.execute('SELECT * FROM ai_avatars ORDER BY avatar_id DESC').fetchall()
+    conn.close()
+    return render_template('avatars.html', avatars=avatars)
+
+@app.route('/upload_avatar', methods=['POST'])
+def upload_avatar():
+    name         = request.form.get('avatar_name', '').strip()
+    rigging_type = request.form.get('rigging_type', 'Full Body Humanoid').strip()
+    vrm_f        = request.files.get('vrm_file')
+
+    if not name:
+        return 'Avatar name is required', 400
+    if not vrm_f or not vrm_f.filename.lower().endswith('.vrm'):
+        return 'A .vrm file is required', 400
+
+    import uuid
+    safe_name = ''.join(c if c.isalnum() or c in '-_.' else '_' for c in vrm_f.filename)
+    filename  = f'{uuid.uuid4().hex[:8]}_{safe_name}'
+    vrm_f.save(os.path.join(VRM_AVATAR_FOLDER, filename))
+
+    vrm_path = f'uploads/avatars/{filename}'
+    conn = get_db()
+    conn.execute(
+        'INSERT INTO ai_avatars (avatar_name, rigging_type, vrm_file) VALUES (?, ?, ?)',
+        (name, rigging_type, vrm_path)
+    )
+    conn.commit(); conn.close()
+    return redirect(url_for('avatars_page'))
+
+@app.route('/delete_avatar/<int:avatar_id>', methods=['POST'])
+def delete_avatar(avatar_id):
+    conn   = get_db()
+    avatar = conn.execute('SELECT vrm_file FROM ai_avatars WHERE avatar_id=?', (avatar_id,)).fetchone()
+    if avatar and avatar['vrm_file']:
+        full_path = os.path.join('static', avatar['vrm_file'])
+        if os.path.exists(full_path):
+            os.remove(full_path)
+    conn.execute('DELETE FROM ai_avatars WHERE avatar_id=?', (avatar_id,))
+    conn.commit(); conn.close()
+    return redirect(url_for('avatars_page'))
+
 @app.route('/live')
 def live_viewer():
+    avatar_id = request.args.get('avatar_id', type=int)
+    conn      = get_db()
+    # Fetch all avatars that have a VRM file uploaded (includes vrm_file for lookup below)
+    avatars   = conn.execute(
+        'SELECT avatar_id, avatar_name, vrm_file FROM ai_avatars WHERE vrm_file IS NOT NULL ORDER BY avatar_name'
+    ).fetchall()
+    conn.close()
+
+    # Pick VRM: URL param → first available → legacy fallback
+    vrm_path = None
+    for av in avatars:
+        if av['avatar_id'] == avatar_id:
+            vrm_path = av['vrm_file']
+            break
+    if not vrm_path and avatars:
+        vrm_path  = avatars[0]['vrm_file']
+        avatar_id = avatars[0]['avatar_id']
+
+    vrm_url = url_for('static', filename=vrm_path) if vrm_path else url_for('static', filename=VRM_STATIC_PATH)
     return render_template('live_viewer.html',
                            ai_available=AI_AVAILABLE,
-                           vrm_url=url_for('static', filename=VRM_STATIC_PATH))
+                           vrm_url=vrm_url,
+                           avatars=avatars,
+                           current_avatar_id=avatar_id)
 
 # ============================================================
 # 9. Entry point
