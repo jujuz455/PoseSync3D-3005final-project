@@ -90,10 +90,20 @@ app.config['SECRET_KEY'] = 'posesync-dev-secret'
 socketio = SocketIO(app, async_mode='threading', cors_allowed_origins='*',
                     logger=False, engineio_logger=False)
 
-UPLOAD_FOLDER   = 'static/uploads'
-DB_FILE         = 'posesync.db'
-VRM_STATIC_PATH = 'uploads/miku.vrm'
+UPLOAD_FOLDER      = 'static/uploads'
+VRM_AVATAR_FOLDER  = 'static/uploads/avatars'
+DB_FILE            = 'posesync.db'
+VRM_STATIC_PATH    = 'uploads/miku.vrm'   # legacy fallback
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(VRM_AVATAR_FOLDER, exist_ok=True)
+
+# ICE servers — Google public STUN + optional TURN
+# For LAN-only usage STUN alone is sufficient.
+# Add TURN credentials here for cross-NAT production deployments.
+ICE_SERVERS = [
+    {'urls': 'stun:stun.l.google.com:19302'},
+    {'urls': 'stun:stun1.l.google.com:19302'},
+]
 
 # ICE servers — Google public STUN + optional TURN
 # For LAN-only usage STUN alone is sufficient.
@@ -122,9 +132,13 @@ def init_db():
 
 def upgrade_db():
     conn = get_db()
-    for col in ['pose_data_json TEXT']:
+    migrations = [
+        ('dance_videos', 'pose_data_json TEXT'),
+        ('ai_avatars',   'vrm_file TEXT'),
+    ]
+    for table, col_def in migrations:
         try:
-            conn.execute(f'ALTER TABLE dance_videos ADD COLUMN {col}')
+            conn.execute(f'ALTER TABLE {table} ADD COLUMN {col_def}')
             conn.commit()
         except sqlite3.OperationalError:
             pass

@@ -89,8 +89,23 @@ body{background:#0d0d1a;color:#fff;font-family:'Segoe UI',sans-serif;overflow:hi
   <span class="nav-brand">🤖 PoseSync 3D</span>
   <a href="/">Dashboard</a>
   <a href="/videos">Library</a>
+  <a href="/avatars">Avatars</a>
   <a href="/upload_page">Upload</a>
   <a href="/live" class="active">Live Mode</a>
+  {% if avatars %}
+  <select id="avatar-picker"
+          style="background:#1a1a2e;border:1px solid #3a3a5a;color:#e0e0e0;
+                 padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;margin-left:4px"
+          onchange="if(this.value) window.location.href='/live?avatar_id='+this.value">
+    <option value="">Switch Avatar…</option>
+    {% for av in avatars %}
+    <option value="{{ av.avatar_id }}"
+      {% if av.avatar_id == current_avatar_id %}selected{% endif %}>
+      {{ av.avatar_name }}
+    </option>
+    {% endfor %}
+  </select>
+  {% endif %}
 </nav>
 
 <div id="layout">

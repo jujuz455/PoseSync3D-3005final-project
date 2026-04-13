@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PoseSync 3D — Avatar Manager</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f0f1a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;min-height:100vh}
+nav{background:linear-gradient(135deg,#1a1a2e,#16213e);padding:14px 32px;display:flex;align-items:center;gap:20px;border-bottom:1px solid #2a2a4a;position:sticky;top:0;z-index:100}
+.nav-brand{font-size:20px;font-weight:800;background:linear-gradient(90deg,#e94560,#ff6b9d);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav-links{display:flex;gap:4px;margin-left:auto}
+.nav-links a{padding:7px 14px;border-radius:6px;text-decoration:none;color:#aaa;font-size:13px;transition:.2s}
+.nav-links a:hover,.nav-links a.active{background:#e94560;color:#fff}
+main{max-width:960px;margin:0 auto;padding:32px 24px}
+h1{font-size:24px;font-weight:700;color:#fff;margin-bottom:4px}
+.subtitle{color:#666;font-size:13px;margin-bottom:32px}
+
+/* Upload card */
+.upload-card{background:#1a1a2e;border:1px solid #2a2a4a;border-radius:14px;padding:28px;margin-bottom:32px}
+.upload-card h2{font-size:16px;font-weight:700;color:#fff;margin-bottom:20px}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.form-group{display:flex;flex-direction:column;gap:6px}
+.form-group label{font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.5px}
+.form-group input,.form-group select{background:#0f0f1a;border:1px solid #2a2a4a;color:#e0e0e0;padding:9px 12px;border-radius:8px;font-size:14px;outline:none;transition:.2s}
+.form-group input:focus,.form-group select:focus{border-color:#e94560}
+.file-row{margin-bottom:20px}
+.file-label{display:flex;align-items:center;gap:12px;background:#0f0f1a;border:2px dashed #2a2a4a;border-radius:10px;padding:16px 20px;cursor:pointer;transition:.2s}
+.file-label:hover{border-color:#e94560}
+.file-label input{display:none}
+.file-icon{font-size:28px}
+.file-hint{font-size:13px;color:#888}
+#file-chosen{font-size:13px;color:#e94560;font-weight:600;margin-top:4px}
+.btn{padding:10px 26px;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:700;transition:.2s}
+.btn-primary{background:#e94560;color:#fff}.btn-primary:hover{background:#c73650}
+.btn-danger{background:transparent;border:1px solid #c0392b;color:#e74c3c;padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;font-weight:600;transition:.2s}
+.btn-danger:hover{background:#c0392b;color:#fff}
+.btn-view{background:rgba(124,131,253,.15);border:1px solid #7c83fd;color:#7c83fd;padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;font-weight:600;text-decoration:none;transition:.2s}
+.btn-view:hover{background:#7c83fd;color:#fff}
+
+/* Avatar grid */
+.section-title{font-size:16px;font-weight:700;color:#fff;margin-bottom:16px}
+.avatar-list{display:flex;flex-direction:column;gap:10px}
+.avatar-row{background:#1a1a2e;border:1px solid #2a2a4a;border-radius:10px;padding:16px 20px;display:flex;align-items:center;gap:16px;transition:.15s}
+.avatar-row:hover{border-color:#3a3a5a}
+.avatar-icon{font-size:36px;flex-shrink:0}
+.avatar-info{flex:1;min-width:0}
+.avatar-name{font-size:15px;font-weight:700;color:#fff;margin-bottom:3px}
+.avatar-meta{font-size:12px;color:#666;display:flex;gap:12px;flex-wrap:wrap}
+.chip{background:#13131f;border:1px solid #2a2a4a;border-radius:20px;padding:2px 10px;font-size:11px;color:#aaa}
+.chip.vrm{border-color:#27ae60;color:#2ecc71}
+.chip.no-vrm{border-color:#c0392b;color:#e74c3c}
+.actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.empty-state{text-align:center;padding:48px;color:#555;background:#1a1a2e;border:1px solid #2a2a4a;border-radius:12px}
+</style>
+</head>
+<body>
+<nav>
+  <span class="nav-brand">🤖 PoseSync 3D</span>
+  <div class="nav-links">
+    <a href="/">Dashboard</a>
+    <a href="/videos">Video Library</a>
+    <a href="/avatars" class="active">Avatars</a>
+    <a href="/upload_page">AI Extractor</a>
+    <a href="/live" style="background:#2ecc71;color:#000;font-weight:700">📷 Live Mode</a>
+  </div>
+</nav>
+<main>
+  <h1>Avatar Manager</h1>
+  <p class="subtitle">Upload VRM avatar files and manage your character library.</p>
+
+  <!-- Upload Form -->
+  <div class="upload-card">
+    <h2>Upload New Avatar</h2>
+    <form method="POST" action="/upload_avatar" enctype="multipart/form-data">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Avatar Name</label>
+          <input type="text" name="avatar_name" placeholder="e.g. My Custom Avatar" required>
+        </div>
+        <div class="form-group">
+          <label>Rigging Type</label>
+          <select name="rigging_type">
+            <option>Full Body Humanoid</option>
+            <option>Stylized Cartoon</option>
+            <option>Photorealistic</option>
+            <option>Chibi</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+      <div class="file-row">
+        <label class="file-label">
+          <input type="file" name="vrm_file" accept=".vrm" required
+                 onchange="document.getElementById('file-chosen').textContent = this.files[0]?.name || ''">
+          <span class="file-icon">🗂</span>
+          <div>
+            <div style="font-size:14px;color:#e0e0e0;font-weight:600">Choose .vrm file</div>
+            <div class="file-hint">VRM format only · VRoid Studio, Booth, VRoid Hub</div>
+          </div>
+        </label>
+        <div id="file-chosen"></div>
+      </div>
+      <button class="btn btn-primary" type="submit">Upload Avatar</button>
+    </form>
+  </div>
+
+  <!-- Avatar List -->
+  <div class="section-title">Your Avatars ({{ avatars | length }})</div>
+  {% if avatars %}
+  <div class="avatar-list">
+    {% for av in avatars %}
+    <div class="avatar-row">
+      <div class="avatar-icon">🤖</div>
+      <div class="avatar-info">
+        <div class="avatar-name">{{ av.avatar_name }}</div>
+        <div class="avatar-meta">
+          <span class="chip">{{ av.rigging_type }}</span>
+          <span class="chip">ID: {{ av.avatar_id }}</span>
+          {% if av.vrm_file %}
+            <span class="chip vrm">✓ VRM loaded</span>
+          {% else %}
+            <span class="chip no-vrm">✗ No VRM</span>
+          {% endif %}
+          {% if av.created_at %}
+            <span class="chip">{{ av.created_at[:10] }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="actions">
+        {% if av.vrm_file %}
+        <a class="btn-view" href="/live?avatar_id={{ av.avatar_id }}">Live Mode</a>
+        {% endif %}
+        <form method="POST" action="/delete_avatar/{{ av.avatar_id }}"
+              onsubmit="return confirm('Delete {{ av.avatar_name }}? This cannot be undone.')">
+          <button type="submit" class="btn-danger">Delete</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div style="font-size:48px;margin-bottom:12px">🤖</div>
+    <div>No avatars yet. Upload a VRM file above to get started.</div>
+  </div>
+  {% endif %}
+</main>
+</body>
+</html>
